@@ -79,3 +79,7 @@ Publish a GitHub release (or push a tag) named after the version in `manifest.js
 ## Build
 
 `npm install && npm run build`
+
+## License
+
+[MIT](LICENSE)
