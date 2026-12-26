@@ -1,6 +1,6 @@
 # LAN Link for Obsidian
 
-Connects two devices running Obsidian directly over Wi-Fi, phone to phone. No computer, account or server is involved, and no internet is needed. Send messages, notes, folders or a whole vault.
+Connects devices running Obsidian directly over Wi-Fi, phone to phone. No computer, account or server is involved, and no internet is needed. Send messages, notes, folders or a whole vault.
 
 ## Install (on both devices)
 
@@ -20,18 +20,22 @@ Connects two devices running Obsidian directly over Wi-Fi, phone to phone. No co
 
 **On Android**, Obsidian isn't allowed to use the camera directly, so tap **Take photo of code** instead. You can also use **Copy code** and paste it on the other device.
 
+## More than two devices
+
+One device can be connected to several others at once, for example a computer to three phones. On that device, tap **Show code** or **Scan code** again for each one. Messages and files go to the device marked **Chosen**. The others aren't connected to each other.
+
 ## Try it with one phone
 
 Tap **Try demo** in LAN Link. It connects to a pretend device that echoes messages back. Nothing leaves your phone.
 
-> Tested so far with two desktop Obsidian instances in mobile mode on a simulated network, not yet on physical phones.
+> Tested so far with up to three desktop Obsidian instances, some in mobile mode, on a simulated network. Not yet tested on physical phones.
 
 ## Good to know
 
 - Nothing is overwritten or deleted. If a different file already has that name, the new one is saved as `Note (from Name).md`. Identical files are skipped.
 - This sends files on request. It is not continuous sync.
 - If the link drops, or Obsidian is closed on one device, they reconnect by themselves as long as Obsidian stayed open on the other one. Tap **Disconnect** to stop that.
-- If Obsidian was closed on both devices, you need to scan again. Phones pick a new random port each time, so there is no fixed address to go back to.
+- If Obsidian was closed on both ends of a connection, you need to scan again. Phones pick a new random port each time, so there is no fixed address to go back to.
 - Phones can't find each other automatically. Obsidian's mobile app gives plugins no access to mDNS or other network discovery.
 - Hidden folders such as `.obsidian` are never accepted from the other device.
 - Files are limited to 200 MB each.
@@ -64,12 +68,14 @@ channel.send({ type: "hello" });
 | Member | What it does |
 | --- | --- |
 | `api.version` | Currently `1` |
-| `api.connected`, `api.peerName`, `api.isDemo` | Current state |
+| `api.connected`, `api.peerName`, `api.isDemo` | Current state of the chosen device |
+| `api.peers` | Every connected device, as `{ id, name }`. The `id` stays the same after reconnecting (0.4.0 and later) |
 | `api.open()` | Opens the LAN Link panel so the user can connect |
 | `api.sendFile(tfile)` | Sends a vault file |
-| `api.channel(id)` | A lane to the same plugin on the other device |
-| `channel.send(data)` | Sends a JSON value up to 60 KB; throws if not connected |
-| `channel.onMessage(cb)`, `channel.onStatus(cb)` | Subscribe; each returns an unsubscribe function |
+| `api.channel(id)` | A lane to the same plugin on the other devices |
+| `channel.send(data, to)` | Sends a JSON value up to 60 KB; throws if not connected. `to` is a device's `id`; without it, the chosen device gets it |
+| `channel.onMessage(cb)`, `channel.onStatus(cb)` | Subscribe; each returns an unsubscribe function. Messages come with the `{ id, name }` of the sender |
+| `channel.onPeers(cb)` | Called with all connected devices, now and whenever one comes or goes (0.4.0 and later) |
 
 - Plugins load in any order. Attach in `onLayoutReady`, and again on the workspace event `lan-link:ready`, as the example does.
 - Messages are dropped if the other device doesn't have your plugin running. There is no delivery receipt.

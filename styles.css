@@ -15,6 +15,15 @@
   font-weight: var(--font-semibold);
   color: var(--text-muted);
 }
+.lan-link-view .lan-link-status .setting-item-control {
+  flex-wrap: nowrap;
+}
+.lan-link-status .setting-item-info {
+  color: inherit;
+}
+.lan-link-status.is-connected .setting-item-name {
+  color: var(--text-success);
+}
 .lan-link-status.is-connected {
   color: var(--text-success);
 }
