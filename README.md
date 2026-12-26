@@ -82,7 +82,7 @@ Please keep in mind this is a personal endavour filled with some clanker-slop ho
 
 ## Release
 
-Publish a GitHub release (or push a tag) named after the version in `manifest.json`, such as `0.3.0`. GitHub Actions then builds the plugin and attaches the files BRAT installs.
+Bump `version` in `manifest.json` (and add it to `versions.json`), then push to `main`. A workflow builds and publishes the release.
 
 ## Build
 
