@@ -4,6 +4,7 @@ import { DemoLink } from "./demo";
 import { hasSame, saveNew } from "./files";
 import { Connection, Link, LinkEvents } from "./link";
 import { CodeModal, PROTOCOL, ScanModal } from "./pairing";
+import { dbGet, dbPut, loadCertificate, newCredentials, parseRecord, ResumeRecord, validCredentials } from "./reconnect";
 import { cleanName, decode, encode } from "./signal";
 import { LanLinkView, VIEW_TYPE } from "./view";
 
@@ -13,6 +14,8 @@ interface LogEntry {
 }
 
 const NAME_KEY = "lan-link-device-name";
+const DIAL_TIMEOUT = 8000;
+const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms));
 
 export default class LanLinkPlugin extends Plugin {
   link: Connection | null = null;
@@ -21,6 +24,17 @@ export default class LanLinkPlugin extends Plugin {
   private host = new ApiHost(this);
   /** For other plugins. See examples/lan-link-example. */
   readonly api: LanLinkApi = this.host.api;
+  /** Name of the device being dialled, while reconnecting. */
+  reconnectingTo: string | null = null;
+  /** How long to keep dialling before waiting for the user or the network. */
+  reconnectFor = 120_000;
+  private standby: Link | null = null;
+  /** The link that the saved resume record came from, if it was this session. */
+  private resumeOrigin: unknown = "restart";
+  private dialRun = 0;
+  private resume: ResumeRecord | null = null;
+  private unloaded = false;
+  private identity: Promise<RTCCertificate> | null = null;
   private modal: Modal | null = null;
   private wakeLock: { release(): Promise<void> } | null = null;
 
@@ -29,6 +43,8 @@ export default class LanLinkPlugin extends Plugin {
     this.deviceName =
       (this.app.loadLocalStorage(NAME_KEY) as string | null) ??
       (Platform.isIosApp ? "iPhone" : Platform.isAndroidApp ? "Android" : "Computer");
+
+    this.resume = (await dbGet(this.resumeKey).catch(() => null)) as ResumeRecord | null;
 
     this.registerView(VIEW_TYPE, (leaf) => new LanLinkView(leaf, this));
     this.addRibbonIcon("radio-tower", "Open LAN Link", () => this.openView());
@@ -55,13 +71,22 @@ export default class LanLinkPlugin extends Plugin {
     this.registerObsidianProtocolHandler(PROTOCOL, (p) => void this.handleCode(p.c ?? ""));
     // The system drops the wake lock whenever Obsidian leaves the screen.
     this.registerDomEvent(document, "visibilitychange", () => {
-      if (!document.hidden && this.link?.isOpen) void this.keepAwake();
+      if (document.hidden) return;
+      if (this.link?.isOpen) void this.keepAwake();
+      else void this.reconnect();
     });
+    this.registerDomEvent(window, "online", () => void this.reconnect());
     // Tells plugins that loaded earlier that the API is available.
-    this.app.workspace.onLayoutReady(() => this.app.workspace.trigger("lan-link:ready"));
+    this.app.workspace.onLayoutReady(() => {
+      this.app.workspace.trigger("lan-link:ready");
+      void this.reconnect();
+    });
   }
 
   onunload(): void {
+    this.unloaded = true;
+    this.dialRun++;
+    this.standby?.close();
     this.link?.close();
     this.modal?.close();
     this.host.clear();
@@ -74,7 +99,7 @@ export default class LanLinkPlugin extends Plugin {
 
   async startPairing(): Promise<void> {
     await this.guard(async () => {
-      const link = this.newLink(Math.random().toString(36).slice(2, 8));
+      const link = await this.newLink(Math.random().toString(36).slice(2, 8));
       const code = encode(await link.createOffer());
       this.showCode(link, {
         title: "Connect a device",
@@ -86,7 +111,7 @@ export default class LanLinkPlugin extends Plugin {
   }
 
   startDemo(): void {
-    this.link?.close();
+    this.disconnect();
     const link: DemoLink = new DemoLink(this.eventsFor(() => link));
     this.link = link;
     link.start();
@@ -107,7 +132,7 @@ export default class LanLinkPlugin extends Plugin {
         if (!this.link?.isOpen) new Notice("Connecting…");
         return;
       }
-      const link = this.newLink(signal.id);
+      const link = await this.newLink(signal.id);
       const code = encode(await link.acceptOffer(signal));
       this.showCode(link, {
         title: `Reply to ${signal.name}`,
@@ -182,32 +207,176 @@ export default class LanLinkPlugin extends Plugin {
     if (failed.length) new Notice("Some files were not sent. See LAN Link for details.");
   }
 
-  private newLink(id: string): Link {
-    this.link?.close();
-    const link: Link = new Link(this.eventsFor(() => link), this.deviceName, id);
+  /** Ends the connection on purpose: neither device will try to reconnect. */
+  disconnect(): void {
+    this.forget();
+    if (this.link instanceof Link) this.link.hangUp();
+    else this.link?.close();
+  }
+
+  get canReconnect(): boolean {
+    return !!this.savedRecord();
+  }
+
+  /** Dials the last device until it answers or time runs out. */
+  async reconnect(): Promise<void> {
+    const saved = this.savedRecord();
+    if (!saved || this.unloaded || this.link || this.reconnectingTo) return;
+    const { offer, record } = saved;
+    const run = ++this.dialRun;
+    const origin = this.resumeOrigin;
+    const active = () => run === this.dialRun && !this.link;
+    this.reconnectingTo = record.name;
+    this.refresh();
+    const deadline = Date.now() + this.reconnectFor;
+    try {
+      // When both apps are still open, let one side go first.
+      if (origin !== "restart" && (await this.fingerprint()) > offer.fingerprint) await sleep(2500);
+      while (active() && Date.now() < deadline) {
+        const link = await this.makeLink(offer.id, origin);
+        await link.dial(offer, record.credentials);
+        await Promise.race([sleep(DIAL_TIMEOUT), link.ended]);
+        if (this.link !== link) link.close();
+      }
+      if (active()) this.addLog("info", `Couldn't reach ${record.name}. If Obsidian was closed on both devices, connect with a code again.`);
+    } catch (e) {
+      console.error("LAN Link", e);
+      if (run === this.dialRun) {
+        this.forget();
+        this.addLog("info", "This device can't reconnect by itself. Connect with a code again.");
+      }
+    } finally {
+      if (run === this.dialRun) {
+        this.reconnectingTo = null;
+        this.refresh();
+      }
+    }
+  }
+
+  private savedRecord() {
+    return parseRecord(this.resume);
+  }
+
+  /** Per vault, as all vaults on a device share one database. */
+  private get resumeKey(): string {
+    return `resume:${(this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()}`;
+  }
+
+  private saveResume(record: ResumeRecord | null): void {
+    this.resume = record;
+    dbPut(this.resumeKey, record).catch((e) => console.warn("LAN Link: could not save reconnect details", e));
+  }
+
+  private forget(): void {
+    this.dialRun++;
+    this.reconnectingTo = null;
+    this.saveResume(null);
+    this.standby?.close();
+    this.standby = null;
+  }
+
+  private certificate(): Promise<RTCCertificate> {
+    return (this.identity ??= loadCertificate());
+  }
+
+  private async fingerprint(): Promise<string> {
+    return (await this.certificate()).getFingerprints()[0]?.value?.toUpperCase() ?? "";
+  }
+
+  private async makeLink(id: string, origin: unknown): Promise<Link> {
+    const link: Link = new Link(this.eventsFor(() => link), this.deviceName, id, await this.certificate());
+    link.origin = origin;
+    return link;
+  }
+
+  private async newLink(id: string): Promise<Link> {
+    this.disconnect();
+    const link = await this.makeLink(id, null);
     this.link = link;
     return link;
+  }
+
+  /** Makes this device reachable again should `link` drop. */
+  private async prepareStandby(link: Link): Promise<void> {
+    const old = this.standby;
+    // It may be part way through answering; opened() sorts out any overlap.
+    if (old && old !== link) window.setTimeout(() => this.link !== old && old.close(), DIAL_TIMEOUT);
+    this.standby = null;
+    try {
+      const standby = await this.makeLink(newCredentials().ufrag, link);
+      const credentials = newCredentials();
+      const offer = await standby.standBy(link.peerName, link.peerFingerprint, credentials);
+      if (this.link !== link || !link.isOpen) return standby.close();
+      this.standby = standby;
+      link.sendStandby(encode(offer), credentials);
+    } catch (e) {
+      console.warn("LAN Link: reconnecting won't be available", e);
+    }
+  }
+
+  /** Decides whether a link that just opened becomes the current one. */
+  private async opened(link: Link): Promise<boolean> {
+    const current = this.link;
+    if (current && current !== link && current.isOpen) {
+      if (!(current instanceof Link)) return false;
+      if (link.origin !== current) {
+        // Both devices dialled at once. Both keep the link hosted by the lower
+        // fingerprint, so they agree without having to ask each other.
+        const mine = await this.fingerprint();
+        const hostedByLower = link.isHost === mine < link.peerFingerprint;
+        if (link.origin !== current.origin || !hostedByLower) return false;
+      }
+      // Otherwise the other app restarted before we noticed the old link had died.
+    }
+    if (!link.isOpen) return false;
+    this.link = link;
+    if (current && current !== link) current.close();
+    return true;
   }
 
   private eventsFor(get: () => Connection): LinkEvents {
     let wasOpen = false;
     return {
-      onOpen: () => {
+      onOpen: async () => {
+        const link = get();
+        if (link instanceof Link) {
+          if (!(await this.opened(link))) return link.close();
+          void this.prepareStandby(link);
+        }
         wasOpen = true;
+        const again = link instanceof Link && link.origin !== null;
+        this.reconnectingTo = null;
         this.modal?.close();
-        this.addLog("info", `Connected to ${get().peerName}`);
-        new Notice(`Connected to ${get().peerName}`);
+        const text = `${again ? "Reconnected" : "Connected"} to ${link.peerName}`;
+        this.addLog("info", text);
+        new Notice(text);
         void this.keepAwake();
-        void this.openView();
+        if (!again) void this.openView();
         this.host.statusChanged();
       },
+      onStandby: (code, credentials) => {
+        const link = get();
+        if (this.link !== link || !(link instanceof Link) || !validCredentials(credentials)) return;
+        const record: ResumeRecord = { name: link.peerName, code, credentials, savedAt: Date.now() };
+        if (parseRecord(record)?.offer.fingerprint !== link.peerFingerprint) return;
+        this.resumeOrigin = link;
+        this.saveResume(record);
+      },
+      onBye: () => {
+        if (this.link !== get()) return;
+        this.forget();
+        get().close();
+      },
       onClose: () => {
-        if (this.link === get()) this.link = null;
+        if (this.link !== get()) return; // a spare or replaced link
+        this.link = null;
         void this.wakeLock?.release().catch(() => undefined);
         this.wakeLock = null;
         if (wasOpen) {
-          this.addLog("info", "Disconnected");
-          new Notice("LAN Link disconnected");
+          const retry = !this.unloaded && this.canReconnect;
+          this.addLog("info", retry ? "Connection lost" : "Disconnected");
+          new Notice(retry ? "LAN Link lost the connection. Reconnecting…" : "LAN Link disconnected");
+          if (retry) void this.reconnect();
           this.host.statusChanged();
         }
       },
