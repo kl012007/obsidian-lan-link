@@ -1,0 +1,15 @@
+{
+  "name": "obsidian-lan-link",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/main.ts --bundle --external:obsidian --format=cjs --target=es2020 --minify --outfile=main.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "jsqr": "^1.4.0",
+    "obsidian": "^1.16.0",
+    "qrcode-generator": "^2.0.4",
+    "typescript": "^5.9.3"
+  }
+}

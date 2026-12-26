@@ -1,0 +1,65 @@
+.lan-link-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+}
+.lan-link-view .setting-item {
+  border: none;
+  padding: 0;
+}
+.lan-link-view .setting-item-control {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+.lan-link-status {
+  font-weight: var(--font-semibold);
+  color: var(--text-muted);
+}
+.lan-link-status.is-connected {
+  color: var(--text-success);
+}
+.lan-link-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4-1);
+}
+.lan-link-entry {
+  max-width: 85%;
+  padding: var(--size-4-1) var(--size-4-2);
+  border-radius: var(--radius-m);
+  background: var(--background-modifier-hover);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.lan-link-entry.is-sent {
+  align-self: flex-end;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+.lan-link-entry.is-received {
+  align-self: flex-start;
+}
+.lan-link-entry.is-info {
+  align-self: center;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+.lan-link-compose {
+  display: flex;
+  gap: var(--size-4-2);
+}
+.lan-link-compose input {
+  flex: 1;
+  min-width: 0;
+}
+.lan-link-modal .lan-link-qr,
+.lan-link-modal .lan-link-video {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+}
