@@ -76,6 +76,10 @@ channel.send({ type: "hello" });
 - Treat received data as untrusted: check it before using it.
 - The full types are in [`src/api.ts`](src/api.ts).
 
+## Important Notice
+
+Please keep in mind this is a personal endavour filled with some clanker-slop however any issue reported is always welcome
+
 ## Release
 
 Publish a GitHub release (or push a tag) named after the version in `manifest.json`, such as `0.3.0`. GitHub Actions then builds the plugin and attaches the files BRAT installs.
