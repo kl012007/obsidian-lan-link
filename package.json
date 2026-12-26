@@ -2,6 +2,7 @@
   "name": "obsidian-lan-link",
   "version": "0.2.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "build": "tsc --noEmit && esbuild src/main.ts --bundle --external:obsidian --format=cjs --target=es2020 --minify --outfile=main.js"
   },
