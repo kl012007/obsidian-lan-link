@@ -1,0 +1,9 @@
+{
+  "id": "lan-link-example",
+  "name": "LAN Link Example",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Starting point for plugins that talk to another device through LAN Link.",
+  "author": "LAN Link",
+  "isDesktopOnly": false
+}
