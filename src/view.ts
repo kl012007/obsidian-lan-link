@@ -27,30 +27,35 @@ export class LanLinkView extends ItemView {
     const el = this.contentEl;
     el.empty();
     el.addClass("lan-link-view");
-    const connected = plugin.link?.isOpen ?? false;
+    const { peers, current } = plugin;
+    const connected = !!current;
 
-    el.createDiv({
-      cls: "lan-link-status" + (connected ? " is-connected" : ""),
-      text: connected
-        ? `Connected to ${plugin.link?.peerName}`
-        : plugin.reconnectingTo
-          ? `Reconnecting to ${plugin.reconnectingTo}…`
-          : "Not connected",
-    });
-
-    if (!connected && plugin.reconnectingTo) {
-      el.createEl("p", { text: "Keep Obsidian open on both devices." });
-      new Setting(el).addButton((b) =>
-        b.setButtonText("Stop").onClick(() => {
-          plugin.disconnect();
-          this.render();
-        })
-      );
-    } else if (!connected) {
-      if (plugin.canReconnect) {
-        new Setting(el).addButton((b) => b.setButtonText("Reconnect").onClick(() => void plugin.reconnect()));
+    if (!peers.length) el.createDiv({ cls: "lan-link-status", text: "Not connected" });
+    for (const p of peers) {
+      const state = p.isOpen ? `Connected to ${p.name}` : p.reconnecting ? `Reconnecting to ${p.name}…` : p.link ? null : `${p.name} is away`;
+      if (!state) continue; // still showing its code
+      const row = new Setting(el).setName(state).setClass("lan-link-status");
+      row.settingEl.toggleClass("is-connected", p.isOpen);
+      if (p.isOpen && plugin.open.length > 1) {
+        row.addButton((b) => {
+          b.setButtonText(p === current ? "Chosen" : "Choose").setTooltip("Messages and files go to the chosen device").onClick(() => plugin.choose(p));
+          if (p === current) b.setCta();
+        });
       }
-      el.createEl("p", { text: "Put both devices on the same Wi-Fi and keep Obsidian open on both." });
+      if (!p.isOpen && !p.reconnecting) row.addButton((b) => b.setButtonText("Reconnect").onClick(() => void p.reconnect()));
+      row.addButton((b) => b.setButtonText(p.isOpen ? "Disconnect" : p.reconnecting ? "Stop" : "Forget").onClick(() => p.disconnect()));
+    }
+
+    if (connected) {
+      new Setting(el)
+        .addButton((b) => b.setButtonText("Send this note").setCta().onClick(() => plugin.sendActive()))
+        .addButton((b) => b.setButtonText("Send whole vault").onClick(() => plugin.confirmSendVault()));
+      new Setting(el)
+        .setName("Connect another device")
+        .addButton((b) => b.setButtonText("Show code").onClick(() => plugin.startPairing()))
+        .addButton((b) => b.setButtonText("Scan code").onClick(() => plugin.scan()));
+    } else {
+      el.createEl("p", { text: "Put your devices on the same Wi-Fi and keep Obsidian open on all of them." });
       new Setting(el)
         .addButton((b) => b.setButtonText("Show code").setCta().onClick(() => plugin.startPairing()))
         .addButton((b) => b.setButtonText("Scan code").onClick(() => plugin.scan()))
@@ -58,11 +63,6 @@ export class LanLinkView extends ItemView {
       new Setting(el).setName("This device's name").addText((t) =>
         t.setValue(plugin.deviceName).onChange((v) => plugin.setDeviceName(v))
       );
-    } else {
-      new Setting(el)
-        .addButton((b) => b.setButtonText("Send this note").setCta().onClick(() => plugin.sendActive()))
-        .addButton((b) => b.setButtonText("Send whole vault").onClick(() => plugin.confirmSendVault()))
-        .addButton((b) => b.setButtonText("Disconnect").onClick(() => plugin.disconnect()));
     }
 
     const log = el.createDiv({ cls: "lan-link-log" });
@@ -71,7 +71,7 @@ export class LanLinkView extends ItemView {
 
     if (connected) {
       const form = el.createEl("form", { cls: "lan-link-compose" });
-      const input = form.createEl("input", { type: "text", placeholder: "Message", value: draft });
+      const input = form.createEl("input", { type: "text", placeholder: plugin.open.length > 1 ? `Message to ${current.name}` : "Message", value: draft });
       form.createEl("button", { text: "Send", type: "submit" });
       form.addEventListener("submit", (ev) => {
         ev.preventDefault();

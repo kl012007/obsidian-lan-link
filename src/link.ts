@@ -33,6 +33,8 @@ export interface LinkEvents {
   /** The other person chose to disconnect, so don't try to reconnect. */
   onBye(): void;
   onOpen(): void;
+  /** The other device said what it is called. */
+  onHello(): void;
   onClose(): void;
   onMessage(text: string): void;
   /** Data from another plugin on the other device. */
@@ -276,6 +278,7 @@ export class Link implements Connection {
     switch (m.t) {
       case "hello":
         this.peerName = cleanName(String(m.name));
+        this.events.onHello();
         return;
       case "msg":
         this.events.onMessage(String(m.text));

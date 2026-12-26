@@ -9,6 +9,8 @@ export interface LanLinkApi {
   readonly peerName: string | null;
   /** True while connected to the built-in demo device, which echoes everything back. */
   readonly isDemo: boolean;
+  /** Every connected device. The properties above are about the one chosen in LAN Link. Since 0.4.0. */
+  readonly peers: LanLinkPeer[];
   /** Opens the LAN Link panel so the user can connect. */
   open(): void;
   /** A private lane to the same plugin on the other device. Use your plugin id. */
@@ -17,28 +19,41 @@ export interface LanLinkApi {
   sendFile(file: TFile): Promise<SendResult>;
 }
 
+/** Another device. The id stays the same when it reconnects. */
+export interface LanLinkPeer {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface LanLinkChannel {
-  /** Sends any JSON value up to 60 KB. Throws if not connected. */
-  send(data: unknown): void;
-  /** Both return a function that unsubscribes; pass it to `this.register()`. */
-  onMessage(cb: (data: unknown) => void): () => void;
+  /**
+   * Sends any JSON value up to 60 KB. Throws if not connected.
+   * Goes to the device with the id `to`, or else to the one chosen in LAN Link.
+   */
+  send(data: unknown, to?: string): void;
+  /** All three return a function that unsubscribes; pass it to `this.register()`. */
+  onMessage(cb: (data: unknown, from: LanLinkPeer) => void): () => void;
+  /** Called straight away with the connected devices, then whenever one comes or goes. Since 0.4.0. */
+  onPeers(cb: (peers: LanLinkPeer[]) => void): () => void;
   /** Called straight away with the current state, then on every change. */
   onStatus(cb: (connected: boolean, peerName: string | null) => void): () => void;
 }
 
-type MessageCb = (data: unknown) => void;
+type MessageCb = (data: unknown, from: LanLinkPeer) => void;
+type PeersCb = (peers: LanLinkPeer[]) => void;
 type StatusCb = (connected: boolean, peerName: string | null) => void;
 
 export class ApiHost {
   private messageCbs = new Map<string, Set<MessageCb>>();
   private statusCbs = new Set<StatusCb>();
+  private peersCbs = new Set<PeersCb>();
   readonly api: LanLinkApi;
 
   constructor(plugin: LanLinkPlugin) {
     const host = this;
     const live = () => (plugin.link?.isOpen ? plugin.link : null);
-    const need = () => {
-      const link = live();
+    const need = (to?: string) => {
+      const link = to === undefined ? live() : plugin.open.find((p) => p.id === to)?.link;
       if (!link) throw new Error("LAN Link is not connected");
       return link;
     };
@@ -53,16 +68,24 @@ export class ApiHost {
       get isDemo() {
         return live()?.isDemo ?? false;
       },
+      get peers() {
+        return plugin.open.map(({ id, name }) => ({ id, name }));
+      },
       open: () => void plugin.openView(),
       sendFile: async (file) => need().sendFile({ path: file.path, data: await plugin.app.vault.readBinary(file) }),
       channel(id) {
         if (!id) throw new Error("LAN Link: a channel needs an id");
         return {
-          send: (data) => need().sendApp(id, data),
+          send: (data, to) => need(to).sendApp(id, data),
           onMessage(cb) {
             const set = host.messageCbs.get(id) ?? new Set<MessageCb>();
             host.messageCbs.set(id, set.add(cb));
             return () => void set.delete(cb);
+          },
+          onPeers(cb) {
+            host.peersCbs.add(cb);
+            safely(() => cb(host.api.peers));
+            return () => void host.peersCbs.delete(cb);
           },
           onStatus(cb) {
             host.statusCbs.add(cb);
@@ -74,17 +97,19 @@ export class ApiHost {
     };
   }
 
-  deliver(id: string, data: unknown): void {
-    this.messageCbs.get(id)?.forEach((cb) => safely(() => cb(data)));
+  deliver(id: string, data: unknown, from: LanLinkPeer): void {
+    this.messageCbs.get(id)?.forEach((cb) => safely(() => cb(data, from)));
   }
 
   statusChanged(): void {
     this.statusCbs.forEach((cb) => safely(() => cb(this.api.connected, this.api.peerName)));
+    this.peersCbs.forEach((cb) => safely(() => cb(this.api.peers)));
   }
 
   clear(): void {
     this.messageCbs.clear();
     this.statusCbs.clear();
+    this.peersCbs.clear();
   }
 }
 
