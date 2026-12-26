@@ -1,4 +1,5 @@
-# Push a tag matching the manifest version (e.g. 0.2.0) to publish a release BRAT can install.
+# Publish a release, or push a tag, matching the manifest version (e.g. 0.2.0).
+# This builds the plugin and attaches the files BRAT installs.
 name: Release
 on:
   push:
@@ -14,6 +15,9 @@ jobs:
         with:
           node-version: 22
       - run: npm ci && npm run build
-      - run: gh release create "$GITHUB_REF_NAME" main.js manifest.json styles.css --title "$GITHUB_REF_NAME" --generate-notes
+      # Publishing from GitHub's web page creates the release first, so only create it if missing.
+      - run: |
+          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" main.js manifest.json styles.css --clobber
         env:
           GH_TOKEN: ${{ github.token }}
