@@ -31,10 +31,25 @@ export class LanLinkView extends ItemView {
 
     el.createDiv({
       cls: "lan-link-status" + (connected ? " is-connected" : ""),
-      text: connected ? `Connected to ${plugin.link?.peerName}` : "Not connected",
+      text: connected
+        ? `Connected to ${plugin.link?.peerName}`
+        : plugin.reconnectingTo
+          ? `Reconnecting to ${plugin.reconnectingTo}…`
+          : "Not connected",
     });
 
-    if (!connected) {
+    if (!connected && plugin.reconnectingTo) {
+      el.createEl("p", { text: "Keep Obsidian open on both devices." });
+      new Setting(el).addButton((b) =>
+        b.setButtonText("Stop").onClick(() => {
+          plugin.disconnect();
+          this.render();
+        })
+      );
+    } else if (!connected) {
+      if (plugin.canReconnect) {
+        new Setting(el).addButton((b) => b.setButtonText("Reconnect").onClick(() => void plugin.reconnect()));
+      }
       el.createEl("p", { text: "Put both devices on the same Wi-Fi and keep Obsidian open on both." });
       new Setting(el)
         .addButton((b) => b.setButtonText("Show code").setCta().onClick(() => plugin.startPairing()))
@@ -47,7 +62,7 @@ export class LanLinkView extends ItemView {
       new Setting(el)
         .addButton((b) => b.setButtonText("Send this note").setCta().onClick(() => plugin.sendActive()))
         .addButton((b) => b.setButtonText("Send whole vault").onClick(() => plugin.confirmSendVault()))
-        .addButton((b) => b.setButtonText("Disconnect").onClick(() => plugin.link?.close()));
+        .addButton((b) => b.setButtonText("Disconnect").onClick(() => plugin.disconnect()));
     }
 
     const log = el.createDiv({ cls: "lan-link-log" });

@@ -38,7 +38,9 @@ export class CodeModal extends Modal {
   }
 }
 
-/** Reads a code with the in-app camera, or from pasted text if there is no camera access. */
+/** Reads a code from live video, a photo, or pasted text.
+ * Obsidian for Android has no camera permission, so live video never works there.
+ * A photo does, because the phone's own camera app takes it. */
 export class ScanModal extends Modal {
   private stream: MediaStream | null = null;
   private done = false;
@@ -52,7 +54,23 @@ export class ScanModal extends Modal {
     this.setTitle("Scan the other device's code");
     const video = this.contentEl.createEl("video", { cls: "lan-link-video" });
     const status = this.contentEl.createEl("p", { text: "Starting camera…", cls: "setting-item-description" });
+    const photo = this.contentEl.createEl("input", { type: "file" });
+    photo.accept = "image/*";
+    photo.setAttribute("capture", "environment");
+    photo.hide();
+    photo.addEventListener("change", async () => {
+      const file = photo.files?.[0];
+      photo.value = ""; // so the same picture can be chosen again
+      if (!file) return;
+      status.setText("Reading the photo…");
+      const code = await readPhoto(file).catch(() => null);
+      if (code) this.finish(code);
+      else status.setText("No LAN Link code found in that photo. Fill most of the picture with the code, hold steady and try again.");
+    });
     let pasted = "";
+    new Setting(this.contentEl).addButton((b) =>
+      b.setButtonText("Take photo of code").setCta().onClick(() => photo.click())
+    );
     new Setting(this.contentEl)
       .addText((t) => t.setPlaceholder("Or paste the code").onChange((v) => (pasted = v)))
       .addButton((b) => b.setButtonText("Connect").onClick(() => pasted.trim() && this.finish(pasted)));
@@ -83,7 +101,7 @@ export class ScanModal extends Modal {
     } catch {
       video.hide();
       status.setText(
-        "Obsidian can't use the camera here. Scan the code with your phone's own camera app and open the link, or paste the code below."
+        "Take a photo of the code on the other device."
       );
       return;
     }
@@ -93,17 +111,42 @@ export class ScanModal extends Modal {
     const tick = () => {
       if (this.done || !ctx) return;
       if (video.videoWidth) {
-        const scale = Math.min(1, 800 / Math.max(video.videoWidth, video.videoHeight));
-        canvas.width = Math.round(video.videoWidth * scale);
-        canvas.height = Math.round(video.videoHeight * scale);
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const hit = jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" });
-        if (hit?.data.startsWith(`obsidian://${PROTOCOL}`)) return this.finish(hit.data);
+        const code = readFrame(ctx, video, video.videoWidth, video.videoHeight, 800);
+        if (code) return this.finish(code);
       }
       window.setTimeout(tick, 150);
     };
     tick();
+  }
+}
+
+function readFrame(ctx: CanvasRenderingContext2D, source: CanvasImageSource, w: number, h: number, max: number): string | null {
+  const scale = Math.min(1, max / Math.max(w, h));
+  const { canvas } = ctx;
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const hit = jsQR(img.data, img.width, img.height, { inversionAttempts: "dontInvert" });
+  return hit?.data.startsWith(`obsidian://${PROTOCOL}`) ? hit.data : null;
+}
+
+async function readPhoto(file: File): Promise<string | null> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const ctx = createEl("canvas").getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    // Photos of screens have moiré patterns that some sizes blur away better than others.
+    for (const max of [1000, 700, 1600, 2400]) {
+      const code = readFrame(ctx, img, img.naturalWidth, img.naturalHeight, max);
+      if (code) return code;
+    }
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
   }
 }
 

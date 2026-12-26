@@ -22,7 +22,16 @@ export interface Connection {
   close(): void;
 }
 
+export interface Credentials {
+  ufrag: string;
+  pwd: string;
+}
+
 export interface LinkEvents {
+  /** The other device is ready to be dialled again if this link drops. */
+  onStandby(code: string, credentials: Credentials): void;
+  /** The other person chose to disconnect, so don't try to reconnect. */
+  onBye(): void;
   onOpen(): void;
   onClose(): void;
   onMessage(text: string): void;
@@ -37,6 +46,8 @@ export interface LinkEvents {
 type Control =
   | { t: "hello"; name: string }
   | { t: "msg"; text: string }
+  | { t: "standby"; code: string; credentials: Credentials }
+  | { t: "bye" }
   | { t: "app"; ch: string; data: unknown }
   | { t: "file"; id: number; path: string; size: number; hash: string }
   | { t: "want"; id: number }
@@ -48,6 +59,13 @@ type Control =
 export class Link implements Connection {
   readonly isDemo = false;
   peerName = "other device";
+  peerFingerprint = "";
+  /** Set on links made by reconnecting; see LanLinkPlugin.opened. */
+  origin: unknown = null;
+  isHost = false;
+  /** Resolves when this link closes. */
+  readonly ended: Promise<void>;
+  private markEnded!: () => void;
   private pc: RTCPeerConnection;
   private channel: RTCDataChannel | null = null;
   private opened = false;
@@ -59,9 +77,10 @@ export class Link implements Connection {
   private nextId = 1;
   private pending = new Map<number, { onReply: (m: Control) => void; fail: (e: Error) => void }>();
 
-  constructor(private events: LinkEvents, private myName: string, readonly id: string) {
+  constructor(private events: LinkEvents, private myName: string, readonly id: string, certificate: RTCCertificate) {
+    this.ended = new Promise((r) => (this.markEnded = r));
     // No ICE servers: nothing outside the local network is ever contacted.
-    this.pc = new RTCPeerConnection({ iceServers: [] });
+    this.pc = new RTCPeerConnection({ iceServers: [], certificates: [certificate] });
     this.pc.addEventListener("connectionstatechange", () => {
       // Before the first open, "failed" only means the other person is still
       // scanning. The connection recovers when their first packet arrives.
@@ -82,6 +101,7 @@ export class Link implements Connection {
 
   async acceptOffer(offer: Signal): Promise<Signal> {
     this.peerName = offer.name;
+    this.peerFingerprint = offer.fingerprint;
     await this.pc.setRemoteDescription({ type: "offer", sdp: toSdp(offer) });
     await this.pc.setLocalDescription(await this.pc.createAnswer());
     return this.localSignal("answer");
@@ -90,7 +110,49 @@ export class Link implements Connection {
   async acceptAnswer(answer: Signal): Promise<void> {
     if (this.pc.signalingState !== "have-local-offer") return; // scanned twice
     this.peerName = answer.name;
+    this.peerFingerprint = answer.fingerprint;
     await this.pc.setRemoteDescription({ type: "answer", sdp: toSdp(answer) });
+  }
+
+  /** Waits for one known device to dial in, however long that takes. */
+  async standBy(peerName: string, fingerprint: string, credentials: Credentials): Promise<Signal> {
+    this.isHost = true;
+    const offer = await this.createOffer();
+    // We don't know where it will dial from, so there are no candidates to list.
+    await this.acceptAnswer({ type: "answer", id: this.id, name: peerName, fingerprint, ...credentials, candidates: [] });
+    return offer;
+  }
+
+  /** Dials a device that is standing by. Throws if this browser forbids it. */
+  async dial(offer: Signal, credentials: Credentials): Promise<void> {
+    this.peerName = offer.name;
+    this.peerFingerprint = offer.fingerprint;
+    await this.pc.setRemoteDescription({ type: "offer", sdp: toSdp(offer) });
+    const answer = await this.pc.createAnswer();
+    // The other side can't be told what we picked, so use what was agreed earlier.
+    // Chrome plans to forbid this edit, in which case pairing again is the only way.
+    const sdp = (answer.sdp ?? "")
+      .replace(/^a=ice-ufrag:.*$/m, `a=ice-ufrag:${credentials.ufrag}`)
+      .replace(/^a=ice-pwd:.*$/m, `a=ice-pwd:${credentials.pwd}`);
+    await this.pc.setLocalDescription({ type: "answer", sdp });
+  }
+
+  sendStandby(code: string, credentials: Credentials): void {
+    this.send({ t: "standby", code, credentials });
+  }
+
+  /** Closes for good, telling the other device not to reconnect. */
+  hangUp(): void {
+    if (this.isOpen) {
+      this.send({ t: "bye" });
+      // Closing at once would drop the message.
+      const { pc, channel } = this;
+      this.finish();
+      setTimeout(() => {
+        channel?.close();
+        pc.close();
+      }, 300);
+    } else this.close();
   }
 
   sendMessage(text: string): void {
@@ -112,12 +174,18 @@ export class Link implements Connection {
 
   close(): void {
     if (this.closed) return;
-    this.closed = true;
-    this.incoming = null;
     this.channel?.close();
     this.pc.close();
+    this.finish();
+  }
+
+  private finish(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.incoming = null;
     for (const p of this.pending.values()) p.fail(new Error("The connection was lost"));
     this.pending.clear();
+    this.markEnded();
     this.events.onClose();
   }
 
@@ -211,6 +279,12 @@ export class Link implements Connection {
         return;
       case "msg":
         this.events.onMessage(String(m.text));
+        return;
+      case "standby":
+        this.events.onStandby(String(m.code), m.credentials);
+        return;
+      case "bye":
+        this.events.onBye();
         return;
       case "app":
         this.events.onApp(String(m.ch), m.data);

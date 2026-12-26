@@ -18,7 +18,7 @@ Connects two devices running Obsidian directly over Wi-Fi, phone to phone. No co
 3. Device 2: tap **Scan code** and scan it. It shows a reply code.
 4. Device 1: tap **Scan reply** and scan that.
 
-If Obsidian can't use the camera, scan with the phone's own camera app and open the link, or use **Copy code** and paste it on the other device.
+**On Android**, Obsidian isn't allowed to use the camera directly, so tap **Take photo of code** instead. You can also use **Copy code** and paste it on the other device.
 
 ## Try it with one phone
 
@@ -30,7 +30,9 @@ Tap **Try demo** in LAN Link. It connects to a pretend device that echoes messag
 
 - Nothing is overwritten or deleted. If a different file already has that name, the new one is saved as `Note (from Name).md`. Identical files are skipped.
 - This sends files on request. It is not continuous sync.
-- Pairing is needed each time you connect, because phones can't listen for connections in the background. Switching apps or locking the screen can drop the link.
+- If the link drops, or Obsidian is closed on one device, they reconnect by themselves as long as Obsidian stayed open on the other one. Tap **Disconnect** to stop that.
+- If Obsidian was closed on both devices, you need to scan again. Phones pick a new random port each time, so there is no fixed address to go back to.
+- Phones can't find each other automatically. Obsidian's mobile app gives plugins no access to mDNS or other network discovery.
 - Hidden folders such as `.obsidian` are never accepted from the other device.
 - Files are limited to 200 MB each.
 
@@ -43,6 +45,8 @@ Tap **Try demo** in LAN Link. It connects to a pretend device that echoes messag
 ## How it works
 
 The devices talk over an encrypted WebRTC data channel. WebRTC normally needs a server to introduce the two sides; here the two QR codes carry that information instead. No STUN or TURN servers are configured.
+
+While connected, each device also keeps a spare connection waiting for the other, which is what makes reconnecting possible. It only accepts the encryption identity it was paired with. This relies on a WebRTC technique that Chrome plans to restrict; if a phone refuses it, you just scan again. See [`src/reconnect.ts`](src/reconnect.ts).
 
 ## Use it from your own plugin
 
@@ -74,7 +78,7 @@ channel.send({ type: "hello" });
 
 ## Release
 
-Publish a GitHub release (or push a tag) named after the version in `manifest.json`, such as `0.2.0`. GitHub Actions then builds the plugin and attaches the files BRAT installs.
+Publish a GitHub release (or push a tag) named after the version in `manifest.json`, such as `0.3.0`. GitHub Actions then builds the plugin and attaches the files BRAT installs.
 
 ## Build
 
