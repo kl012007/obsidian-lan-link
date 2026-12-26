@@ -74,7 +74,7 @@ channel.send({ type: "hello" });
 
 ## Release
 
-Push a tag that matches the version in `manifest.json`, such as `0.2.0`. GitHub Actions builds it and publishes a release that BRAT can install.
+Publish a GitHub release (or push a tag) named after the version in `manifest.json`, such as `0.2.0`. GitHub Actions then builds the plugin and attaches the files BRAT installs.
 
 ## Build
 
