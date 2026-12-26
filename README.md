@@ -4,9 +4,9 @@ Connects two devices running Obsidian directly over Wi-Fi, phone to phone. No co
 
 ## Install (on both devices)
 
-**With BRAT (easiest, and works on iPhone):** install the BRAT community plugin, choose **Add beta plugin**, enter `kl012007/obsidian-demo-lan-link`, then turn on **LAN Link** under Settings → Community plugins.
+**With BRAT (easiest, and works on iPhone):** install the BRAT community plugin, choose **Add beta plugin**, enter `kl012007/obsidian-lan-link`, then turn on **LAN Link** under Settings → Community plugins.
 
-**By hand:** download the files from the [latest release](https://github.com/kl012007/obsidian-demo-lan-link/releases/latest). Copy `main.js`, `manifest.json` and `styles.css` into `<your vault>/.obsidian/plugins/lan-link/`, restart Obsidian, then turn on **LAN Link** under Settings → Community plugins.
+**By hand:** download the files from the [latest release](https://github.com/kl012007/obsidian-lan-link/releases/latest). Copy `main.js`, `manifest.json` and `styles.css` into `<your vault>/.obsidian/plugins/lan-link/`, restart Obsidian, then turn on **LAN Link** under Settings → Community plugins.
 
 - **Android:** use a file manager that can show hidden files. The vault must be in device storage, not app storage.
 - **iPhone/iPad:** the Files app hides `.obsidian`, so use BRAT.
