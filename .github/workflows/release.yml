@@ -1,23 +1,39 @@
-# Publish a release, or push a tag, matching the manifest version (e.g. 0.2.0).
-# This builds the plugin and attaches the files BRAT installs.
 name: Release
+
+# Publishes a release whenever main has a version in manifest.json that is not released yet.
 on:
   push:
-    tags: ["*"]
+    branches: [main]
+  workflow_dispatch:
+
 permissions:
   contents: write
+
+concurrency: release
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci && npm run build
-      # Publishing from GitHub's web page creates the release first, so only create it if missing.
-      - run: |
-          gh release view "$GITHUB_REF_NAME" || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" main.js manifest.json styles.css --clobber
+      - id: version
+        run: |
+          version=$(node -p "require('./manifest.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$version" --silent 2>/dev/null; then
+            echo "Version $version is already released."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.version.outputs.new == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npm ci
+          npm run build
+          gh release create "$VERSION" main.js manifest.json styles.css --target "$GITHUB_SHA" --title "$VERSION" --generate-notes
