@@ -1,4 +1,4 @@
-import { ItemView, Setting, WorkspaceLeaf } from "obsidian";
+import { ItemView, Platform, Setting, WorkspaceLeaf } from "obsidian";
 import type LanLinkPlugin from "./main";
 
 export const VIEW_TYPE = "lan-link";
@@ -65,6 +65,9 @@ export class LanLinkView extends ItemView {
         t.setValue(plugin.deviceName).onChange((v) => plugin.setDeviceName(v))
       );
     }
+
+    const once = new Setting(el).setName("Just one transfer").addButton((b) => b.setButtonText("Send once").onClick(() => plugin.sendOnce()));
+    if (Platform.isDesktopApp) once.addButton((b) => b.setButtonText("Receive once").onClick(() => void plugin.showOnce(null)));
 
     const log = el.createDiv({ cls: "lan-link-log" });
     for (const e of plugin.log) log.createDiv({ cls: `lan-link-entry is-${e.kind}`, text: e.text });

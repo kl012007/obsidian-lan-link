@@ -22,6 +22,17 @@ To scan with the front camera, tap **Use front camera** on the scanning screen (
 
 **On Android**, Obsidian isn't allowed to use the camera directly, so tap **Take photo of code** instead. For the front camera, switch to it in the camera app that opens. You can also use **Copy code** and paste it on the other device.
 
+## Just one transfer
+
+To send something once without staying connected:
+
+- **On a computer**, tap **Send once** or **Receive once**. The other device taps **Scan code** and scans it, and that's all. There is no second code.
+- **On a phone**, tap **Send once**. Here the reply has to be scanned too, as phones don't let Obsidian listen for the other device. For a single scan between a phone and a computer, let the computer show the code; it works in both directions.
+
+It is encrypted like any other connection. Afterwards both devices disconnect and forget each other. The first device to scan the code gets the transfer, so don't show it to others. Both devices need LAN Link 0.9.0 or later.
+
+You can also right-click or long-press a file or folder and choose **Send once with a code**.
+
 ## More than two devices
 
 One device can be connected to several others at once, for example a computer to three phones. On that device, tap **Show code** or **Scan code** again for each one. Messages and files go to the device marked **Chosen**. The others aren't connected to each other.
