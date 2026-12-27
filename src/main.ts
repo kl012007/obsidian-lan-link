@@ -5,7 +5,7 @@ import { hasSame, saveNew } from "./files";
 import { Connection, Link } from "./link";
 import { CodeModal, PROTOCOL, ScanModal } from "./pairing";
 import { Peer } from "./peer";
-import { InstallModal, installPlugin, packPlugin, PickPluginModal, unpackPlugin } from "./plugins";
+import { acceptPlugin, findRepo, InstallAnswer, InstallModal, labelOf, packPlugin, PickPluginModal, unpackPlugin } from "./plugins";
 import { dbGet, dbPut, loadCertificate, ResumeRecord } from "./reconnect";
 import { cleanName, decode, encode } from "./signal";
 import { LanLinkView, VIEW_TYPE } from "./view";
@@ -226,11 +226,13 @@ export default class LanLinkPlugin extends Plugin {
     new PickPluginModal(this.app, peer.name, (p) => void this.sendPlugin(p, peer)).open();
   }
 
-  private async sendPlugin({ id, name }: PluginManifest, peer: Peer): Promise<void> {
+  private async sendPlugin(manifest: PluginManifest, peer: Peer): Promise<void> {
+    const { id, name } = manifest;
     try {
+      const repo = await findRepo(this.app, manifest);
       if (!peer.link?.isOpen) throw new Error("Not connected");
       // Versions before 0.6.0 don't know about plugins, but do refuse hidden folders.
-      await peer.link.sendFile({ path: `.plugin/${id}`, data: await packPlugin(this.app, id), plugin: true });
+      await peer.link.sendFile({ path: `.plugin/${id}`, data: await packPlugin(this.app, id, repo), plugin: true });
       this.addLog("sent", `Sent the plugin ${name}`);
       if (!peer.link?.isDemo) this.addLog("info", `Waiting for someone to accept it on ${peer.name}`);
     } catch (e) {
@@ -249,17 +251,15 @@ export default class LanLinkPlugin extends Plugin {
     let label = "the plugin";
     try {
       const offer = await unpackPlugin(this.app, data);
-      const { name, version } = offer.manifest;
-      label = `${name} ${version}`.slice(0, 100);
-      if (offer.identical) return reply(`${label} is already there`);
-      const { install, turnOn } = await new Promise<{ install: boolean; turnOn: boolean }>((done) =>
+      label = labelOf(offer);
+      if (offer.identical && offer.brat !== "can add") return reply(`${label} is already there`);
+      const answer = await new Promise<InstallAnswer>((done) =>
         new InstallModal(this.app, offer, peer.name, done).open()
       );
-      if (!install) return reply(`${label} was declined`);
-      const note = await installPlugin(this.app, offer, turnOn, this.manifest.id);
-      const result = `Installed ${label}${note && `, ${note}`}`;
+      if (!answer.accepted) return reply(offer.identical ? `${label} is already there` : `${label} was declined`);
+      const result = await acceptPlugin(this.app, offer, answer, this.manifest.id);
       this.addLog("info", result);
-      new Notice(result, note ? 8000 : undefined);
+      new Notice(result, 8000);
       reply(result);
     } catch (e) {
       console.error("LAN Link", e);
