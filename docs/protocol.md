@@ -1,6 +1,6 @@
 # LAN Link protocol
 
-How two devices running LAN Link find, recognise and talk to each other. This describes version 0.9.1.
+How two devices running LAN Link find, recognise and talk to each other. This describes version 1.0.0.
 
 To use LAN Link from your own plugin you don't need any of this. See the [plugin guide](plugins.md).
 
@@ -162,6 +162,8 @@ A plugin travels as a file with `"plugin": true` and the path `.plugin/<id>`. It
 ```
 
 `ch` is the channel, by convention the id of the plugin. `data` is any JSON value. The whole message may have up to 60 KiB. If nothing listens on that channel, it is dropped without a reply. What goes into `data` is up to the plugin; the [plugin guide](plugins.md#message-format) recommends a format.
+
+Plugins that use [`api.sync`](sync.md) share data through the channel `sync <id>`. What goes through it is described under [How it works](sync.md#how-it-works). Versions before 1.0.0 drop it like any channel that nobody listens on.
 
 ## Reconnecting
 
