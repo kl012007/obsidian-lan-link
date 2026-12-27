@@ -3,7 +3,7 @@ import { hash } from "./link";
 
 /**
  * Validates a path sent by the other device. Hidden folders are refused because
- * writing into .obsidian would let the other device install plugins here.
+ * writing into .obsidian would let the other device install plugins here without asking (see plugins.ts).
  */
 export function safePath(path: unknown): string {
   if (typeof path !== "string" || /[\x00-\x1f\\:*?"<>|]/.test(path)) throw new Error("Unsupported file name");

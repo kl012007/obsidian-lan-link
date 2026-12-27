@@ -27,9 +27,9 @@ export class DemoLink implements Connection {
     this.later(() => this.events.onApp(channel, m.data));
   }
 
-  async sendFile({ path, data }: OutgoingFile): Promise<SendResult> {
+  async sendFile({ path, data, plugin }: OutgoingFile): Promise<SendResult> {
     if (!this.isOpen) throw new Error("The connection was lost");
-    this.later(() => this.events.onMessage(`Pretended to receive ${path} (${data.byteLength} bytes)`));
+    this.later(() => this.events.onMessage(`Pretended to receive ${plugin ? "a plugin" : path} (${data.byteLength} bytes)`));
     return { status: "saved", path };
   }
 

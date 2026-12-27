@@ -1,10 +1,11 @@
-import { Modal, Notice, Platform, Plugin, Setting, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from "obsidian";
+import { Modal, Notice, Platform, Plugin, PluginManifest, Setting, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from "obsidian";
 import { ApiHost, LanLinkApi } from "./api";
 import { DemoLink } from "./demo";
 import { hasSame, saveNew } from "./files";
 import { Connection, Link } from "./link";
 import { CodeModal, PROTOCOL, ScanModal } from "./pairing";
 import { Peer } from "./peer";
+import { InstallModal, installPlugin, packPlugin, PickPluginModal, unpackPlugin } from "./plugins";
 import { dbGet, dbPut, loadCertificate, ResumeRecord } from "./reconnect";
 import { cleanName, decode, encode } from "./signal";
 import { LanLinkView, VIEW_TYPE } from "./view";
@@ -64,6 +65,14 @@ export default class LanLinkPlugin extends Plugin {
         const ok = !!this.current && !!this.app.workspace.getActiveFile();
         if (ok && !checking) this.sendActive();
         return ok;
+      },
+    });
+    this.addCommand({
+      id: "send-plugin",
+      name: "Send a plugin",
+      checkCallback: (checking) => {
+        if (this.current && !checking) this.pickPlugin();
+        return !!this.current;
       },
     });
     this.registerEvent(
@@ -209,6 +218,56 @@ export default class LanLinkPlugin extends Plugin {
     if (failed.length > 10) this.addLog("info", `…and ${failed.length - 10} more not sent`);
     if (unsent) this.addLog("info", `Stopped with ${unsent} files left. Reconnect and send again to continue.`);
     if (failed.length) new Notice("Some files were not sent. See LAN Link for details.");
+  }
+
+  pickPlugin(): void {
+    const peer = this.current;
+    if (!peer) return void new Notice("Not connected");
+    new PickPluginModal(this.app, peer.name, (p) => void this.sendPlugin(p, peer)).open();
+  }
+
+  private async sendPlugin({ id, name }: PluginManifest, peer: Peer): Promise<void> {
+    try {
+      if (!peer.link?.isOpen) throw new Error("Not connected");
+      // Versions before 0.6.0 don't know about plugins, but do refuse hidden folders.
+      await peer.link.sendFile({ path: `.plugin/${id}`, data: await packPlugin(this.app, id), plugin: true });
+      this.addLog("sent", `Sent the plugin ${name}`);
+      if (!peer.link?.isDemo) this.addLog("info", `Waiting for someone to accept it on ${peer.name}`);
+    } catch (e) {
+      const { message } = e as Error;
+      const reason = message === "Path not allowed" ? `LAN Link on ${peer.name} is too old for this. Update it there first.` : message;
+      this.addLog("info", `${name} was not sent – ${reason}`);
+      new Notice(`${name} was not sent. ${reason}`, 8000);
+    }
+  }
+
+  /** Another device sent a plugin. Installing one runs its code here, so that always takes a yes from the user. */
+  async receivePlugin(data: ArrayBuffer, peer: Peer): Promise<void> {
+    const reply = (text: string) => {
+      if (peer.link instanceof Link && peer.link.isOpen) peer.link.sendPluginResult(text);
+    };
+    let label = "the plugin";
+    try {
+      const offer = await unpackPlugin(this.app, data);
+      const { name, version } = offer.manifest;
+      label = `${name} ${version}`.slice(0, 100);
+      if (offer.identical) return reply(`${label} is already there`);
+      const { install, turnOn } = await new Promise<{ install: boolean; turnOn: boolean }>((done) =>
+        new InstallModal(this.app, offer, peer.name, done).open()
+      );
+      if (!install) return reply(`${label} was declined`);
+      const note = await installPlugin(this.app, offer, turnOn, this.manifest.id);
+      const result = `Installed ${label}${note && `, ${note}`}`;
+      this.addLog("info", result);
+      new Notice(result, note ? 8000 : undefined);
+      reply(result);
+    } catch (e) {
+      console.error("LAN Link", e);
+      const text = `Couldn't install ${label}: ${(e as Error).message}`;
+      this.addLog("info", text);
+      new Notice(text, 8000);
+      reply(text);
+    }
   }
 
   /** Dials every known device that isn't connected. */
