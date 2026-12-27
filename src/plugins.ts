@@ -1,4 +1,4 @@
-import { App, FuzzyMatch, FuzzySuggestModal, Modal, Platform, PluginManifest, requireApiVersion, Setting } from "obsidian";
+import { App, Modal, Platform, PluginManifest, requireApiVersion, Setting } from "obsidian";
 
 /** Obsidian's own plugin list. Not in the public API, so only what is used here. */
 interface Registry {
@@ -36,6 +36,8 @@ export function installedPlugins(app: App): PluginManifest[] {
 
 const folderOf = (app: App, id: string) => registry(app).manifests[id]?.dir ?? `${app.vault.configDir}/plugins/${id}`;
 
+export const BRAT = "obsidian42-brat";
+
 /** The parts of BRAT used here, as in its version 2.2.0. */
 interface Brat {
   settings: { pluginList: unknown[]; pluginSubListFrozenVersion?: unknown };
@@ -44,7 +46,7 @@ interface Brat {
 
 /** BRAT, if it is turned on and still works the way this expects. */
 function getBrat(app: App): Brat | null {
-  const brat = registry(app).plugins["obsidian42-brat"] as Partial<Brat> | undefined;
+  const brat = registry(app).plugins[BRAT] as Partial<Brat> | undefined;
   return Array.isArray(brat?.settings?.pluginList) && typeof brat.saveSettings === "function" ? (brat as Brat) : null;
 }
 
@@ -71,17 +73,17 @@ export function bratRepo(app: App, id: string): string | null {
 
 /**
  * Like bratRepo, but asks if it isn't clear. A wrong guess is worse than a question: BRAT
- * installs whatever plugin a listed repository has. Never resolves if the user closes the question.
+ * installs whatever plugin a listed repository has. Undefined if the user closes the question.
  */
-export async function findRepo(app: App, { id, name }: PluginManifest): Promise<string | null> {
+export async function findRepo(app: App, { id, name }: PluginManifest): Promise<string | null | undefined> {
   const known = bratRepo(app, id);
   if (known) return known;
   const taken = installedPlugins(app).map((p) => bratRepo(app, p.id));
   const among = bratList(app).filter((r) => !taken.includes(r));
   const before = answers(app)[id];
   if (among.every((r) => before?.among.includes(r))) return null;
-  const repo = await new Promise<string | null>((done) => new PickRepoModal(app, name, among, done).open());
-  app.saveLocalStorage(REPOS_KEY, { ...answers(app), [id]: { repo, among } });
+  const repo = await new Promise<string | null | undefined>((done) => new PickRepoModal(app, name, among, done).open());
+  if (repo !== undefined) app.saveLocalStorage(REPOS_KEY, { ...answers(app), [id]: { repo, among } });
   return repo;
 }
 
@@ -213,42 +215,88 @@ async function writeFiles(app: App, dir: string, files: Files): Promise<void> {
   }
 }
 
-/** Picks one of the plugins installed here. */
-export class PickPluginModal extends FuzzySuggestModal<PluginManifest> {
-  constructor(app: App, to: string, private onPick: (plugin: PluginManifest) => void) {
+/**
+ * Picks any number of the plugins installed here. Not one of Obsidian's own pickers: those
+ * take a single item, and open the keyboard on phones, where it covers most of the list.
+ */
+export class PickPluginsModal extends Modal {
+  private picked = new Set<PluginManifest>();
+
+  constructor(app: App, private to: string, private onPick: (plugins: PluginManifest[]) => void) {
     super(app);
-    this.setPlaceholder(`Send a plugin to ${to}`);
   }
-  getItems(): PluginManifest[] {
-    return installedPlugins(this.app);
+
+  onOpen(): void {
+    this.setTitle(`Send plugins to ${this.to}`);
+    const search = this.contentEl.createEl("input", { type: "search", placeholder: "Search", cls: "lan-link-search" });
+    if (Platform.isMobile) {
+      // Can't get the focus while the window opens, so the keyboard stays away until it is tapped.
+      search.disabled = true;
+      window.setTimeout(() => (search.disabled = false), 300);
+    } else search.focus();
+
+    const list = this.contentEl.createDiv({ cls: "lan-link-list" });
+    const rows = installedPlugins(this.app).map((p) => {
+      const el = list.createEl("label", { cls: "lan-link-row" });
+      const box = el.createEl("input", { type: "checkbox" });
+      box.addEventListener("change", () => {
+        if (box.checked) this.picked.add(p);
+        else this.picked.delete(p);
+        update();
+      });
+      const text = el.createDiv();
+      text.createDiv({ text: p.name });
+      const repo = bratRepo(this.app, p.id);
+      text.createDiv({ cls: "lan-link-detail", text: `${p.version}${repo ? ` · BRAT: ${repo}` : ""}` });
+      return { el, words: `${p.name} ${p.id}`.toLowerCase() };
+    });
+    search.addEventListener("input", () => {
+      const query = search.value.trim().toLowerCase();
+      for (const { el, words } of rows) el.toggle(words.includes(query));
+    });
+
+    let update = () => {};
+    new Setting(this.contentEl).addButton((b) => {
+      b.setCta().onClick(() => {
+        this.close();
+        this.onPick([...this.picked]);
+      });
+      update = () => {
+        const n = this.picked.size;
+        b.setButtonText(n > 1 ? `Send ${n} plugins` : "Send").setDisabled(!n);
+      };
+      update();
+    });
   }
-  getItemText(p: PluginManifest): string {
-    return p.name;
-  }
-  renderSuggestion(match: FuzzyMatch<PluginManifest>, el: HTMLElement): void {
-    super.renderSuggestion(match, el);
-    const repo = bratRepo(this.app, match.item.id);
-    el.createEl("div", { cls: "lan-link-detail", text: `${match.item.version}${repo ? ` · BRAT: ${repo}` : ""}` });
-  }
-  onChooseItem(p: PluginManifest): void {
-    this.onPick(p);
+
+  onClose(): void {
+    this.contentEl.empty();
   }
 }
 
-/** Asks which of BRAT's repositories a plugin is from. */
-class PickRepoModal extends FuzzySuggestModal<string | null> {
-  constructor(app: App, private name: string, private repos: string[], private onPick: (repo: string | null) => void) {
+/** Asks which of BRAT's repositories a plugin is from. Undefined if closed without an answer. */
+class PickRepoModal extends Modal {
+  private answer: string | null | undefined;
+
+  constructor(app: App, private name: string, private repos: string[], private onPick: (repo: string | null | undefined) => void) {
     super(app);
-    this.setPlaceholder(`Which BRAT repository is ${name} from?`);
   }
-  getItems(): (string | null)[] {
-    return [null, ...this.repos];
+
+  onOpen(): void {
+    this.setTitle(`Which BRAT repository is ${this.name} from?`);
+    const list = this.contentEl.createDiv({ cls: "lan-link-list" });
+    for (const repo of [null, ...this.repos]) {
+      const button = list.createEl("button", { text: repo ?? `None, ${this.name} is not from BRAT` });
+      button.addEventListener("click", () => {
+        this.answer = repo;
+        this.close();
+      });
+    }
   }
-  getItemText(repo: string | null): string {
-    return repo ?? `None, ${this.name} is not from BRAT`;
-  }
-  onChooseItem(repo: string | null): void {
-    this.onPick(repo);
+
+  onClose(): void {
+    this.contentEl.empty();
+    this.onPick(this.answer);
   }
 }
 
@@ -287,15 +335,17 @@ export class InstallModal extends Modal {
     }
     new Setting(this.contentEl)
       .addButton((b) => b.setButtonText(identical ? "Not now" : "Don't install").onClick(() => this.close()))
-      .addButton((b) =>
-        b
-          .setButtonText(identical ? "Add to BRAT" : current === null ? "Install" : "Replace")
+      .addButton((b) => {
+        b.setButtonText(identical ? "Add to BRAT" : current === null ? "Install" : "Replace")
           .setCta()
+          .setDisabled(true)
           .onClick(() => {
             this.answer.accepted = true;
             this.close();
-          })
-      );
+          });
+        // Several plugins are asked about one after another. A double tap must not accept the next one too.
+        window.setTimeout(() => b.setDisabled(false), 700);
+      });
   }
 
   onClose(): void {

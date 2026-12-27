@@ -5,7 +5,7 @@ import { hasSame, saveNew } from "./files";
 import { Connection, Link } from "./link";
 import { CodeModal, PROTOCOL, ScanModal } from "./pairing";
 import { Peer } from "./peer";
-import { acceptPlugin, findRepo, InstallAnswer, InstallModal, labelOf, packPlugin, PickPluginModal, unpackPlugin } from "./plugins";
+import { acceptPlugin, BRAT, findRepo, InstallAnswer, InstallModal, labelOf, packPlugin, PickPluginsModal, unpackPlugin } from "./plugins";
 import { dbGet, dbPut, loadCertificate, ResumeRecord } from "./reconnect";
 import { cleanName, decode, encode } from "./signal";
 import { LanLinkView, VIEW_TYPE } from "./view";
@@ -32,6 +32,7 @@ export default class LanLinkPlugin extends Plugin {
   unloaded = false;
   private identity: Promise<RTCCertificate> | null = null;
   private modal: Modal | null = null;
+  private installs: Promise<void> = Promise.resolve();
   private wakeLock: { release(): Promise<void> } | null = null;
 
   get open(): Peer[] {
@@ -69,9 +70,9 @@ export default class LanLinkPlugin extends Plugin {
     });
     this.addCommand({
       id: "send-plugin",
-      name: "Send a plugin",
+      name: "Send plugins",
       checkCallback: (checking) => {
-        if (this.current && !checking) this.pickPlugin();
+        if (this.current && !checking) this.pickPlugins();
         return !!this.current;
       },
     });
@@ -220,31 +221,56 @@ export default class LanLinkPlugin extends Plugin {
     if (failed.length) new Notice("Some files were not sent. See LAN Link for details.");
   }
 
-  pickPlugin(): void {
+  pickPlugins(): void {
     const peer = this.current;
     if (!peer) return void new Notice("Not connected");
-    new PickPluginModal(this.app, peer.name, (p) => void this.sendPlugin(p, peer)).open();
+    new PickPluginsModal(this.app, peer.name, (picked) => void this.sendPlugins(picked, peer)).open();
   }
 
-  private async sendPlugin(manifest: PluginManifest, peer: Peer): Promise<void> {
-    const { id, name } = manifest;
-    try {
-      const repo = await findRepo(this.app, manifest);
-      if (!peer.link?.isOpen) throw new Error("Not connected");
-      // Versions before 0.6.0 don't know about plugins, but do refuse hidden folders.
-      await peer.link.sendFile({ path: `.plugin/${id}`, data: await packPlugin(this.app, id, repo), plugin: true });
-      this.addLog("sent", `Sent the plugin ${name}`);
-      if (!peer.link?.isDemo) this.addLog("info", `Waiting for someone to accept it on ${peer.name}`);
-    } catch (e) {
-      const { message } = e as Error;
-      const reason = message === "Path not allowed" ? `LAN Link on ${peer.name} is too old for this. Update it there first.` : message;
-      this.addLog("info", `${name} was not sent – ${reason}`);
-      new Notice(`${name} was not sent. ${reason}`, 8000);
+  private async sendPlugins(picked: PluginManifest[], peer: Peer): Promise<void> {
+    // Any questions come first, so the rest needs no attention. BRAT itself goes
+    // before the others, so that they can be added to it on the other device.
+    const queue: { id: string; name: string; repo: string | null }[] = [];
+    for (const p of [...picked].sort((a, b) => Number(b.id === BRAT) - Number(a.id === BRAT))) {
+      const repo = await findRepo(this.app, p);
+      if (repo === undefined) this.addLog("info", `${p.name} was not sent – cancelled`);
+      else queue.push({ id: p.id, name: p.name, repo });
     }
+    const progress = queue.length > 1 ? new Notice("", 0) : null;
+    let sent = 0;
+    let failed = 0;
+    for (const [i, { id, name, repo }] of queue.entries()) {
+      progress?.setMessage(`Sending plugin ${i + 1} of ${queue.length}…`);
+      try {
+        if (!peer.link?.isOpen) throw new Error("Not connected");
+        // Versions before 0.6.0 don't know about plugins, but do refuse hidden folders.
+        await peer.link.sendFile({ path: `.plugin/${id}`, data: await packPlugin(this.app, id, repo), plugin: true });
+        sent++;
+        this.addLog("sent", `Sent the plugin ${name}`);
+      } catch (e) {
+        failed++;
+        const { message } = e as Error;
+        const tooOld = message === "Path not allowed";
+        this.addLog("info", `${name} was not sent – ${tooOld ? `LAN Link on ${peer.name} is too old for this. Update it there first.` : message}`);
+        if (tooOld || !peer.link?.isOpen) {
+          const left = queue.length - i - 1;
+          if (left) this.addLog("info", `Stopped with ${left} more not sent`);
+          break;
+        }
+      }
+    }
+    progress?.hide();
+    if (sent && !peer.link?.isDemo) this.addLog("info", `Waiting for someone to accept ${sent > 1 ? "each one" : "it"} on ${peer.name}`);
+    if (failed) new Notice("Not everything was sent. See LAN Link for details.", 8000);
+  }
+
+  /** Asks about plugins one at a time, in the order they came. */
+  receivePlugin(data: ArrayBuffer, peer: Peer): void {
+    this.installs = this.installs.then(() => this.askToInstall(data, peer));
   }
 
   /** Another device sent a plugin. Installing one runs its code here, so that always takes a yes from the user. */
-  async receivePlugin(data: ArrayBuffer, peer: Peer): Promise<void> {
+  private async askToInstall(data: ArrayBuffer, peer: Peer): Promise<void> {
     const reply = (text: string) => {
       if (peer.link instanceof Link && peer.link.isOpen) peer.link.sendPluginResult(text);
     };

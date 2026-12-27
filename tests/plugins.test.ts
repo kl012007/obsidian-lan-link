@@ -2,15 +2,14 @@ import type { App } from "obsidian";
 import { beforeEach, expect, test, vi } from "vitest";
 import { acceptPlugin, bratRepo, findRepo, installPlugin, packPlugin, unpackPlugin } from "../src/plugins";
 
-const picker = vi.hoisted(() => ({ shown: [] as unknown[], choice: null as string | null }));
+const picker = vi.hoisted(() => ({ shown: [] as unknown[], choice: null as string | null | undefined }));
 const platform = vi.hoisted(() => ({ isMobile: false }));
 vi.mock("obsidian", () => ({
-  Modal: class {},
-  FuzzySuggestModal: class {
-    setPlaceholder() {}
+  // The only one opened here asks about a repository.
+  Modal: class {
     open() {
-      picker.shown.push((this as any).getItems());
-      (this as any).onChooseItem(picker.choice);
+      picker.shown.push((this as any).repos);
+      (this as any).onPick(picker.choice);
     }
   },
   Platform: platform,
@@ -167,9 +166,12 @@ test("asks once which repository a plugin is from, if the name doesn't tell", as
   expect(picker.shown).toEqual([]);
 
   addBrat(d, ["me/obsidian-notes", "me/odd"]);
+  picker.choice = undefined; // closing the question is not an answer
+  expect(await findRepo(d.app, tally)).toBeUndefined();
+  picker.shown = [];
   picker.choice = null;
   expect([await findRepo(d.app, tally), await findRepo(d.app, tally), await findRepo(d.app, notes)]).toEqual([null, null, "me/obsidian-notes"]);
-  expect(picker.shown).toEqual([[null, "me/odd"]]);
+  expect(picker.shown).toEqual([["me/odd"]]);
 
   addBrat(d, ["me/obsidian-notes", "me/odd", "me/new"]); // a new repository could be it
   picker.choice = "me/new";
