@@ -1,11 +1,18 @@
 import type { App } from "obsidian";
 import { beforeEach, expect, test, vi } from "vitest";
-import { bratRepo, installPlugin, packPlugin, unpackPlugin } from "../src/plugins";
+import { acceptPlugin, bratRepo, findRepo, installPlugin, packPlugin, unpackPlugin } from "../src/plugins";
 
+const picker = vi.hoisted(() => ({ shown: [] as unknown[], choice: null as string | null }));
 const platform = vi.hoisted(() => ({ isMobile: false }));
 vi.mock("obsidian", () => ({
   Modal: class {},
-  FuzzySuggestModal: class {},
+  FuzzySuggestModal: class {
+    setPlaceholder() {}
+    open() {
+      picker.shown.push((this as any).getItems());
+      (this as any).onChooseItem(picker.choice);
+    }
+  },
   Platform: platform,
   requireApiVersion: (v: string) => v !== "99.0.0",
 }));
@@ -46,25 +53,38 @@ function device(files: Record<string, string> = {}, on: string[] = []) {
     remove: async (p: string) => void disk.delete(p),
     mkdir: async () => undefined,
   };
-  return { app: { plugins, vault: { configDir: ".obsidian", adapter } } as unknown as App, disk, events, plugins, adapter };
+  const local: Record<string, unknown> = {};
+  const storage = { loadLocalStorage: (k: string) => local[k] ?? null, saveLocalStorage: (k: string, v: unknown) => void (local[k] = v) };
+  return { app: { ...storage, plugins, vault: { configDir: ".obsidian", adapter } } as unknown as App, disk, events, plugins, adapter };
 }
 
 const manifest = (more = {}) => JSON.stringify({ id: "tally", name: "Tally", version: "2.0.0", ...more });
 const pack = (files: Record<string, unknown>, repo?: unknown) => new TextEncoder().encode(JSON.stringify({ files, repo })).buffer as ArrayBuffer;
 const offer = (more = {}) => pack({ "manifest.json": manifest(more), "main.js": "new" });
 
-beforeEach(() => void (platform.isMobile = false));
+/** Turns on BRAT, with these repositories in its list. */
+function addBrat(to: ReturnType<typeof device>, pluginList: unknown, more = {}) {
+  const brat = { settings: { pluginList, pluginSubListFrozenVersion: [] as unknown, ...more }, saveSettings: vi.fn(async () => undefined) };
+  to.plugins.plugins["obsidian42-brat"] = brat;
+  return brat;
+}
+const yes = { accepted: true, turnOn: true, brat: true };
+
+beforeEach(() => {
+  platform.isMobile = false;
+  picker.shown = [];
+});
 
 test("sends the plugin and its BRAT repository, but not its settings", async () => {
   const a = device({ [`${DIR}/odd-folder/manifest.json`]: manifest(), [`${DIR}/odd-folder/main.js`]: "new", [`${DIR}/odd-folder/data.json`]: "SECRET" });
   await a.plugins.loadManifests();
-  a.plugins.plugins["obsidian42-brat"] = { settings: { pluginList: ["me/obsidian-tally", "me/other"] } };
-  const data = await packPlugin(a.app, "tally");
+  addBrat(a, ["me/obsidian-tally", "me/other"]);
+  const data = await packPlugin(a.app, "tally", bratRepo(a.app, "tally"));
   expect(new TextDecoder().decode(data)).not.toContain("SECRET");
 
   const b = device();
   const got = await unpackPlugin(b.app, data);
-  expect(got).toMatchObject({ repo: "me/obsidian-tally", current: null, identical: false });
+  expect(got).toMatchObject({ repo: "me/obsidian-tally", brat: "off", current: null, identical: false });
   expect(b.disk.size).toBe(0); // nothing happens before the user agrees
   expect(await installPlugin(b.app, got, true, "lan-link")).toBe("");
   expect([...b.disk.keys()]).toEqual([`${DIR}/tally/manifest.json`, `${DIR}/tally/main.js`]);
@@ -127,13 +147,77 @@ test("refuses what can't work here", async () => {
 });
 
 test("names a BRAT repository only when it is clear which one", () => {
-  const { app, plugins } = device();
+  const d = device();
+  const { app } = d;
   expect(bratRepo(app, "tally")).toBeNull();
-  const brat = (pluginList: unknown) => (plugins.plugins["obsidian42-brat"] = { settings: { pluginList } });
-  brat(["a/tally", "b/obsidian-tally"]);
+  addBrat(d, ["a/tally", "b/obsidian-tally"]);
   expect(bratRepo(app, "tally")).toBeNull();
-  brat("changed format");
+  addBrat(d, "changed format");
   expect(bratRepo(app, "tally")).toBeNull();
-  brat([null, "Me/Tally-Plugin"]);
+  addBrat(d, [null, "Me/Tally-Plugin"]);
   expect(bratRepo(app, "tally")).toBe("Me/Tally-Plugin");
+});
+
+test("asks once which repository a plugin is from, if the name doesn't tell", async () => {
+  const d = device({ [`${DIR}/tally/manifest.json`]: manifest(), [`${DIR}/notes/manifest.json`]: manifest({ id: "notes", name: "Notes" }) });
+  await d.plugins.loadManifests();
+  const [notes, tally] = ["notes", "tally"].map((id) => d.plugins.manifests[id] as Parameters<typeof findRepo>[1]);
+  addBrat(d, ["me/obsidian-notes"]);
+  expect(await findRepo(d.app, tally)).toBeNull(); // the only repository is for something else
+  expect(picker.shown).toEqual([]);
+
+  addBrat(d, ["me/obsidian-notes", "me/odd"]);
+  picker.choice = null;
+  expect([await findRepo(d.app, tally), await findRepo(d.app, tally), await findRepo(d.app, notes)]).toEqual([null, null, "me/obsidian-notes"]);
+  expect(picker.shown).toEqual([[null, "me/odd"]]);
+
+  addBrat(d, ["me/obsidian-notes", "me/odd", "me/new"]); // a new repository could be it
+  picker.choice = "me/new";
+  expect([await findRepo(d.app, tally), await findRepo(d.app, tally)]).toEqual(["me/new", "me/new"]);
+  expect(picker.shown).toHaveLength(2);
+});
+
+const fromBrat = () => pack({ "manifest.json": manifest(), "main.js": "new" }, "me/obsidian-tally");
+
+test("adds the repository to BRAT so the plugin gets updates", async () => {
+  const b = device();
+  const frozen = { repo: "me/other", version: "1.0.0" };
+  const brat = addBrat(b, ["me/other"], { pluginSubListFrozenVersion: [frozen] });
+  const got = await unpackPlugin(b.app, fromBrat());
+  expect(got.brat).toBe("can add");
+  expect(await acceptPlugin(b.app, got, yes, "lan-link")).toBe("Installed Tally 2.0.0, added to BRAT for updates");
+  expect(brat.settings).toEqual({
+    pluginList: ["me/obsidian-tally", "me/other"],
+    pluginSubListFrozenVersion: [{ repo: "me/obsidian-tally", version: "latest" }, frozen],
+  });
+  expect(brat.saveSettings).toHaveBeenCalledOnce();
+  expect((await unpackPlugin(b.app, fromBrat())).brat).toBe("listed");
+});
+
+test("adds a plugin to BRAT that is already installed, without reinstalling it", async () => {
+  const b = device({ [`${DIR}/tally/manifest.json`]: manifest(), [`${DIR}/tally/main.js`]: "new" }, ["tally"]);
+  const brat = addBrat(b, []);
+  const got = await unpackPlugin(b.app, fromBrat());
+  expect(got).toMatchObject({ identical: true, brat: "can add" });
+  expect(await acceptPlugin(b.app, got, yes, "lan-link")).toBe("Tally 2.0.0 was already there, added to BRAT for updates");
+  expect(brat.settings.pluginList).toEqual(["me/obsidian-tally"]);
+  expect(b.events).toEqual([]);
+});
+
+test("leaves BRAT alone when told to, when already listed, or when it is off", async () => {
+  const b = device();
+  const brat = addBrat(b, []);
+  await acceptPlugin(b.app, await unpackPlugin(b.app, fromBrat()), { ...yes, brat: false }, "lan-link");
+  brat.settings.pluginList = ["Me/Obsidian-Tally"];
+  await acceptPlugin(b.app, await unpackPlugin(b.app, fromBrat()), yes, "lan-link");
+  expect(brat.saveSettings).not.toHaveBeenCalled();
+  expect(await acceptPlugin(device().app, await unpackPlugin(device().app, fromBrat()), yes, "lan-link")).toBe("Installed Tally 2.0.0");
+});
+
+test("still installs when BRAT can't be changed", async () => {
+  const b = device();
+  addBrat(b, []).saveSettings.mockRejectedValue(new Error("no"));
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  expect(await acceptPlugin(b.app, await unpackPlugin(b.app, fromBrat()), yes, "lan-link")).toBe("Installed Tally 2.0.0, but couldn't add me/obsidian-tally to BRAT");
+  error.mockRestore();
 });

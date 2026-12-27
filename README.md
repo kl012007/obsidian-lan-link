@@ -32,8 +32,10 @@ Tap **Send a plugin** and pick one. It works for any installed plugin, from the 
 
 - The other device asks first. Nothing is installed until someone there taps **Install**. Plugins can read and change the whole vault, so only accept ones from people you trust.
 - Settings are not sent, as they can hold passwords or keys. If the other device already has the plugin, it is replaced and keeps its own settings.
-- Plugins from the community list get updates as usual. For one from BRAT, add its repository to BRAT on the other device too; LAN Link shows its name if it can tell which one it is.
-- Both devices need LAN Link 0.6.0 or later.
+- Plugins from the community list get updates as usual.
+- A plugin from BRAT is also added to BRAT's list on the other device, so it gets updates there too. This needs BRAT to be turned on there, and can be switched off when installing. It follows the latest version, even if you froze it at an older one.
+- BRAT doesn't record which plugin a repository belongs to. If LAN Link can't tell from the name, it asks you once.
+- Both devices need LAN Link 0.6.0 or later, and 0.7.0 for adding to BRAT.
 
 ## Try it with one phone
 
