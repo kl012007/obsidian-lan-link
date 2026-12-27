@@ -158,6 +158,7 @@ To keep larger data in step on several devices, comparing is sturdier than confi
 - **`peer.name` is not unique.** The user can change it at any time, so show it, but don't rely on it.
 - **Nothing is passed on.** If B and C are both connected to A, they can't reach each other. A has to forward what both need.
 - **Big files slow messages down**, as everything shares one connection. Your messages wait their turn.
+- **Single transfers are not included.** Devices connected with **Send once** or **Receive once** don't show up in `peers`.
 - **Phones pause Obsidian in the background.** Expect devices to come and go often.
 
 ## Testing

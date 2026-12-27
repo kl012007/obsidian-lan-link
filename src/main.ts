@@ -3,16 +3,23 @@ import { ApiHost, LanLinkApi } from "./api";
 import { DemoLink } from "./demo";
 import { hasSame, saveNew } from "./files";
 import { Connection, Link } from "./link";
+import { Give, Once, OnceModal, ReceiveModal, Target } from "./once";
 import { CodeModal, PROTOCOL, ScanModal } from "./pairing";
 import { Peer } from "./peer";
 import { acceptPlugin, BRAT, findRepo, InstallAnswer, InstallModal, labelOf, lookUpRepos, packPlugin, PickPluginsModal, unpackPlugin } from "./plugins";
 import { dbGet, dbPut, loadCertificate, ResumeRecord } from "./reconnect";
-import { cleanName, decode, encode } from "./signal";
+import { cleanName, decode, encode, Signal } from "./signal";
 import { LanLinkView, VIEW_TYPE } from "./view";
 
 interface LogEntry {
   kind: "sent" | "received" | "info";
   text: string;
+}
+
+interface OutgoingPlugin {
+  id: string;
+  name: string;
+  repo: string | null;
 }
 
 const NAME_KEY = "lan-link-device-name";
@@ -33,6 +40,8 @@ export default class LanLinkPlugin extends Plugin {
   private identity: Promise<RTCCertificate> | null = null;
   private modal: Modal | null = null;
   private installs: Promise<void> = Promise.resolve();
+  /** Connections for a single transfer. */
+  private onces = new Set<Once>();
   private wakeLock: { release(): Promise<void> } | null = null;
 
   get open(): Peer[] {
@@ -76,15 +85,18 @@ export default class LanLinkPlugin extends Plugin {
         return !!this.current;
       },
     });
+    this.addCommand({ id: "send-once", name: "Send once", callback: () => this.sendOnce() });
+    if (Platform.isDesktopApp) this.addCommand({ id: "receive-once", name: "Receive once", callback: () => void this.showOnce(null) });
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
+        menu.addItem((i) => i.setTitle("Send once with a code").setIcon("qr-code").onClick(() => void this.showOnce((to) => this.sendItem(file, to))));
         for (const peer of this.open) {
           menu.addItem((i) => i.setTitle(`Send to ${peer.name}`).setIcon("radio-tower").onClick(() => void this.sendItem(file, peer)));
         }
       })
     );
     // Lets the phone's own camera app hand a scanned code to the plugin.
-    this.registerObsidianProtocolHandler(PROTOCOL, (p) => void this.handleCode(p.c ?? ""));
+    this.registerObsidianProtocolHandler(PROTOCOL, (p) => void this.handleCode(p.c ?? "", true));
     // The system drops the wake lock whenever Obsidian leaves the screen.
     this.registerDomEvent(document, "visibilitychange", () => {
       if (document.hidden) return;
@@ -102,6 +114,7 @@ export default class LanLinkPlugin extends Plugin {
   onunload(): void {
     this.unloaded = true;
     this.peers.forEach((p) => p.unload());
+    this.onces.forEach((o) => o.link?.close());
     this.modal?.close();
     this.host.clear();
   }
@@ -136,11 +149,18 @@ export default class LanLinkPlugin extends Plugin {
     new ScanModal(this.app, (code) => void this.handleCode(code)).open();
   }
 
-  async handleCode(input: string): Promise<void> {
+  /** `fromLink`: opened from outside, so nobody has confirmed anything in here yet. */
+  async handleCode(input: string, fromLink = false): Promise<void> {
     await this.guard(async () => {
       const signal = decode(input);
+      if (signal.once === "receive") return this.chooseOnce(`Send to ${signal.name}`, (give) => void this.answerOnce(signal, give));
+      if (signal.once) {
+        if (fromLink) new ReceiveModal(this.app, signal.name, () => void this.answerOnce(signal, null)).open();
+        else await this.answerOnce(signal, null);
+        return;
+      }
       if (signal.type === "answer") {
-        const link = this.peers.map((p) => p.link).find((l) => l?.id === signal.id);
+        const link = [...this.peers, ...this.onces].map((p) => p.link).find((l) => l?.id === signal.id);
         if (!(link instanceof Link)) throw new Error("That reply is for an older code. Tap Show code and start again.");
         await link.acceptAnswer(signal);
         if (!link.isOpen) new Notice("Connecting…");
@@ -154,6 +174,65 @@ export default class LanLinkPlugin extends Plugin {
         code,
       });
     });
+  }
+
+  sendOnce(): void {
+    this.chooseOnce("Send once", (give) => void this.showOnce(give));
+  }
+
+  private chooseOnce(title: string, then: (give: Give) => void): void {
+    const file = this.app.workspace.getActiveFile();
+    const choices = [
+      { name: "Plugins", run: () => new PickPluginsModal(this.app, "one device", (picked) => void this.preparePlugins(picked).then((q) => q.length && then((to) => this.sendPlugins(q, to)))).open() },
+      { name: "Whole vault", run: () => then((to) => this.sendItem(this.app.vault.getRoot(), to)) },
+    ];
+    if (file) choices.unshift({ name: file.name, run: () => then((to) => this.sendItem(file, to)) });
+    new OnceModal(this.app, title, choices).open();
+  }
+
+  /** Shows a code for a single transfer. */
+  async showOnce(give: Give | null): Promise<void> {
+    await this.guard(async () => {
+      const once = this.addOnce(give);
+      const offer = await once.offer(Math.random().toString(36).slice(2, 8));
+      const reply = offer.once === "reply";
+      this.showCode(once.link, {
+        title: give ? "Send once" : "Receive once",
+        steps: [
+          "On the other device, open LAN Link and tap Scan code.",
+          reply ? "It then shows a code of its own. Tap Scan reply here to read it." : "That's all. The first device to scan it is connected, for one transfer.",
+        ],
+        code: encode(offer),
+        onScan: reply ? () => this.scan() : undefined,
+      });
+    });
+  }
+
+  private async answerOnce(offer: Signal, give: Give | null): Promise<void> {
+    await this.guard(async () => {
+      const once = this.addOnce(give);
+      const reply = await once.answer(offer);
+      if (!reply) return void new Notice(`Connecting to ${offer.name}…`);
+      this.showCode(once.link, {
+        title: `Reply to ${offer.name}`,
+        steps: ["On the first device, tap Scan reply and scan this code.", "Keep this open until it connects."],
+        code: encode(reply),
+      });
+    });
+  }
+
+  private addOnce(give: Give | null): Once {
+    const once: Once = new Once(this, give, () => {
+      this.modal?.close(); // the code has done its job
+      if (!this.current) void this.keepAwake();
+    });
+    this.onces.add(once);
+    return once;
+  }
+
+  onceClosed(once: Once): void {
+    this.onces.delete(once);
+    this.changed();
   }
 
   sendMessage(text: string): void {
@@ -188,7 +267,7 @@ export default class LanLinkPlugin extends Plugin {
     modal.open();
   }
 
-  async sendItem(item: TAbstractFile, peer = this.current): Promise<void> {
+  async sendItem(item: TAbstractFile, peer: Target | null = this.current): Promise<void> {
     const link = peer?.link;
     if (!link?.isOpen) {
       new Notice("Not connected");
@@ -224,19 +303,25 @@ export default class LanLinkPlugin extends Plugin {
   pickPlugins(): void {
     const peer = this.current;
     if (!peer) return void new Notice("Not connected");
-    new PickPluginsModal(this.app, peer.name, (picked) => void this.sendPlugins(picked, peer)).open();
+    new PickPluginsModal(this.app, peer.name, (picked) => void this.preparePlugins(picked).then((queue) => this.sendPlugins(queue, peer))).open();
   }
 
-  private async sendPlugins(picked: PluginManifest[], peer: Peer): Promise<void> {
-    // Any questions come first, so the rest needs no attention. BRAT itself goes
-    // before the others, so that they can be added to it on the other device.
-    const queue: { id: string; name: string; repo: string | null }[] = [];
+  /**
+   * Asks any questions first, so the rest needs no attention. BRAT itself goes before
+   * the others, so that they can be added to it on the other device.
+   */
+  private async preparePlugins(picked: PluginManifest[]): Promise<OutgoingPlugin[]> {
+    const queue: OutgoingPlugin[] = [];
     await lookUpRepos(this.app);
     for (const p of [...picked].sort((a, b) => Number(b.id === BRAT) - Number(a.id === BRAT))) {
       const repo = await findRepo(this.app, p);
       if (repo === undefined) this.addLog("info", `${p.name} was not sent – cancelled`);
       else queue.push({ id: p.id, name: p.name, repo });
     }
+    return queue;
+  }
+
+  private async sendPlugins(queue: OutgoingPlugin[], peer: Target): Promise<void> {
     const progress = queue.length > 1 ? new Notice("", 0) : null;
     let sent = 0;
     let failed = 0;
@@ -261,17 +346,17 @@ export default class LanLinkPlugin extends Plugin {
       }
     }
     progress?.hide();
-    if (sent && !peer.link?.isDemo) this.addLog("info", `Waiting for someone to accept ${sent > 1 ? "each one" : "it"} on ${peer.name}`);
+    if (sent && !peer.link?.isDemo) this.addLog("info", `${sent > 1 ? "Each one" : "It"} now has to be accepted on ${peer.name}`);
     if (failed) new Notice("Not everything was sent. See LAN Link for details.", 8000);
   }
 
   /** Asks about plugins one at a time, in the order they came. */
-  receivePlugin(data: ArrayBuffer, peer: Peer): void {
+  receivePlugin(data: ArrayBuffer, peer: Target): void {
     this.installs = this.installs.then(() => this.askToInstall(data, peer));
   }
 
   /** Another device sent a plugin. Installing one runs its code here, so that always takes a yes from the user. */
-  private async askToInstall(data: ArrayBuffer, peer: Peer): Promise<void> {
+  private async askToInstall(data: ArrayBuffer, peer: Target): Promise<void> {
     const reply = (text: string) => {
       if (peer.link instanceof Link && peer.link.isOpen) peer.link.sendPluginResult(text);
     };

@@ -1,10 +1,10 @@
 # LAN Link protocol
 
-How two devices running LAN Link find, recognise and talk to each other. This describes version 0.8.0.
+How two devices running LAN Link find, recognise and talk to each other. This describes version 0.9.0.
 
 To use LAN Link from your own plugin you don't need any of this. See the [plugin guide](plugins.md).
 
-**Contents:** [Overview](#overview) · [Pairing](#pairing) · [Connecting](#connecting) · [Messages](#messages) · [Files](#files) · [Plugins](#plugins) · [Data for other plugins](#data-for-other-plugins) · [Reconnecting](#reconnecting) · [Security](#security) · [Limits](#limits) · [Changing the protocol](#changing-the-protocol)
+**Contents:** [Overview](#overview) · [Pairing](#pairing) · [Connecting](#connecting) · [Messages](#messages) · [Files](#files) · [Plugins](#plugins) · [Data for other plugins](#data-for-other-plugins) · [Reconnecting](#reconnecting) · [Single transfers](#single-transfers) · [Security](#security) · [Limits](#limits) · [Changing the protocol](#changing-the-protocol)
 
 ## Overview
 
@@ -42,7 +42,7 @@ WzEsMCwiYWZnZXFqIiwiQWxpY2UiLCI1MHU5IiwiTGxDY3QyYU9lWFd3MlpoT2JvU3BjcjRxIiwicmpG
 
 | Position | Meaning |
 | --- | --- |
-| 0 | Format version, `1`. Any other is refused |
+| 0 | Format version, `1`. `2` is for [single transfers](#single-transfers), and any other is refused |
 | 1 | `0` for an offer, `1` for an answer |
 | 2 | Id of this attempt. The answer repeats the offer's id |
 | 3 | Name of the device, up to 30 characters |
@@ -188,11 +188,33 @@ If Obsidian was closed on both ends, both standbys are gone and the devices must
 
 Step 3 relies on changing the ICE user name and password in a local description. Chrome plans to forbid that. Reconnecting would then stop working, and pairing would not.
 
+## Single transfers
+
+*Since 0.9.0.* A connection for one transfer. Both devices make a new certificate for it and keep nothing: there is no `standby`, and `app` messages are ignored. Once everything is sent, the sender says `bye`.
+
+The code has the same layout as in [Pairing](#pairing), with `2` in position 0. Position 1 says what the device showing it does:
+
+| Position 1 | The device showing the code | Scans |
+| --- | --- | --- |
+| `0` | sends | one |
+| `1` | receives | one |
+| `2` | sends | two. The reply is an ordinary answer |
+
+**How one scan can be enough.** WebRTC needs the fingerprint of the other device's certificate before it lets it in, and doesn't tell who is calling. So the device showing the code, A, also opens a UDP socket of its own and lists it as the first addresses in the code. Only computers can do that.
+
+1. The scanning device, B, answers the offer locally. It uses the 43 base64 characters of its own fingerprint (without `=`) as its ICE user name, and A's password from the code as its own.
+2. B's first STUN requests go to every address in the code, so one reaches A's socket. Its user name is `<A's ufrag>:<B's fingerprint>`, and it is signed (HMAC-SHA1) with the password from the code.
+3. A checks the signature, reads the fingerprint and closes the socket. It never replies from there.
+4. A now has everything a reply code would have contained, and connects as usual. DTLS checks the fingerprints on both sides.
+
+If the code was opened as a link instead of scanned in LAN Link, B asks its user first. Like reconnecting, step 1 relies on changing the ICE user name. If a browser refuses that, B says that two scans are needed.
+
 ## Security
 
 - **Recognising the other device:** the codes contain the fingerprint of each side's certificate, and DTLS refuses any other. A device keeps its certificate for up to a year, so the fingerprint is also its lasting id.
 - **Privacy:** everything after the handshake is encrypted. Others on the network see addresses, ports, sizes and times.
 - **Codes are secrets while pairing.** Someone who can photograph both screens doesn't get the private keys, but could try to answer the offer first. Only scan a reply from the device in front of you.
+- **With a single scan, the code is all it takes.** Whoever scans it first gets the transfer, or can send one. Others on the network can't: they don't know the password, so they can neither read the code's secrets nor sign a request. With two scans, both people see who they connect to.
 - **A paired device is not trusted with everything.** It can add files to the vault, but not overwrite any or reach hidden folders, and can only install a plugin if the user agrees.
 
 ## Limits
