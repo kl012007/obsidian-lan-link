@@ -1,4 +1,4 @@
-import { App, Modal, Platform, PluginManifest, requireApiVersion, Setting } from "obsidian";
+import { App, Modal, Platform, PluginManifest, requestUrl, requireApiVersion, Setting } from "obsidian";
 
 /** Obsidian's own plugin list. Not in the public API, so only what is used here. */
 interface Registry {
@@ -58,28 +58,63 @@ const REPOS_KEY = "lan-link-brat-repos";
 type Answers = Record<string, { repo: string | null; among: string[] } | undefined>;
 const answers = (app: App) => (app.loadLocalStorage(REPOS_KEY) as Answers | null) ?? {};
 
+/** Which plugin each repository has, as far as looked up. BRAT itself doesn't record it. */
+const IDS_KEY = "lan-link-brat-ids";
+const repoIds = (app: App) => (app.loadLocalStorage(IDS_KEY) as Record<string, string | undefined> | null) ?? {};
+let lookup: Promise<void> | null = null;
+
 /**
- * The repository BRAT has for a plugin. BRAT lists repositories without saying which plugin
- * each one is, so this goes by name, or else by what the user answered before.
+ * Looks up which plugins BRAT's repositories have, once for each. Names can't tell:
+ * "obsidian-money" may well have a plugin called "kese". This is the only thing LAN Link
+ * uses the internet for, and everything still works without it.
  */
-export function bratRepo(app: App, id: string): string | null {
-  const plain = (s: string) => s.toLowerCase().replace(/^obsidian-|-obsidian$|-plugin$/g, "");
-  const list = bratList(app);
-  const found = list.filter((r) => plain(r.split("/")[1]) === plain(id));
-  if (found.length === 1) return found[0];
-  const said = answers(app)[id]?.repo;
-  return said && list.includes(said) ? said : null;
+export function lookUpRepos(app: App): Promise<void> {
+  return (lookup ??= (async () => {
+    const known = repoIds(app);
+    const found = await Promise.all(bratList(app).filter((r) => !known[r]).map(async (r) => [r, await fetchId(r)] as const));
+    const fresh = found.filter(([, id]) => id);
+    if (fresh.length) app.saveLocalStorage(IDS_KEY, { ...known, ...Object.fromEntries(fresh) });
+  })().finally(() => (lookup = null)));
+}
+
+async function fetchId(repo: string): Promise<string | null> {
+  try {
+    const request = requestUrl({ url: `https://raw.githubusercontent.com/${repo}/HEAD/manifest.json`, throw: false });
+    // On a Wi-Fi without internet this could otherwise take very long to fail.
+    const answer = await Promise.race([request, new Promise<null>((done) => setTimeout(() => done(null), 4000))]);
+    const id = answer?.status === 200 ? parse(answer.text).id : null;
+    return typeof id === "string" ? id : null;
+  } catch {
+    return null; // offline, or a private repository
+  }
 }
 
 /**
- * Like bratRepo, but asks if it isn't clear. A wrong guess is worse than a question: BRAT
- * installs whatever plugin a listed repository has. Undefined if the user closes the question.
+ * The repository BRAT has for a plugin: the one that was looked up, or else the one
+ * with a matching name, or else what the user answered before.
+ */
+export function bratRepo(app: App, id: string): string | null {
+  const ids = repoIds(app);
+  const list = bratList(app);
+  const sure = list.find((r) => ids[r] === id);
+  if (sure) return sure;
+  const unknown = list.filter((r) => !ids[r]);
+  const plain = (s: string) => s.toLowerCase().replace(/^obsidian-|-obsidian$|-plugin$/g, "");
+  const found = unknown.filter((r) => plain(r.split("/")[1]) === plain(id));
+  if (found.length === 1) return found[0];
+  const said = answers(app)[id]?.repo;
+  return said && unknown.includes(said) ? said : null;
+}
+
+/**
+ * Like bratRepo, but asks if it isn't clear. A wrong guess is worse than a question:
+ * BRAT installs whatever plugin a listed repository has. Undefined if the user closes the question.
  */
 export async function findRepo(app: App, { id, name }: PluginManifest): Promise<string | null | undefined> {
   const known = bratRepo(app, id);
   if (known) return known;
   const taken = installedPlugins(app).map((p) => bratRepo(app, p.id));
-  const among = bratList(app).filter((r) => !taken.includes(r));
+  const among = bratList(app).filter((r) => !repoIds(app)[r] && !taken.includes(r));
   const before = answers(app)[id];
   if (among.every((r) => before?.among.includes(r))) return null;
   const repo = await new Promise<string | null | undefined>((done) => new PickRepoModal(app, name, among, done).open());
@@ -246,10 +281,15 @@ export class PickPluginsModal extends Modal {
       });
       const text = el.createDiv();
       text.createDiv({ text: p.name });
-      const repo = bratRepo(this.app, p.id);
-      text.createDiv({ cls: "lan-link-detail", text: `${p.version}${repo ? ` · BRAT: ${repo}` : ""}` });
-      return { el, words: `${p.name} ${p.id}`.toLowerCase() };
+      const detail = text.createDiv({ cls: "lan-link-detail" });
+      const describe = () => {
+        const repo = bratRepo(this.app, p.id);
+        detail.setText(`${p.version}${repo ? ` · BRAT: ${repo}` : ""}`);
+      };
+      describe();
+      return { el, describe, words: `${p.name} ${p.id}`.toLowerCase() };
     });
+    void lookUpRepos(this.app).then(() => rows.forEach((r) => r.describe()));
     search.addEventListener("input", () => {
       const query = search.value.trim().toLowerCase();
       for (const { el, words } of rows) el.toggle(words.includes(query));
