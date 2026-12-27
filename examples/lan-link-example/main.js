@@ -40,7 +40,7 @@ module.exports = class LanLinkExample extends Plugin {
       }),
       // 3. Receive. This comes from another device, so check it before using it.
       this.channel.onMessage((data) => {
-        if (data?.type !== "tap") return;
+        if (data?.v !== 1 || data.type !== "tap") return;
         this.theirs++;
         this.modal?.draw();
       }),
@@ -56,8 +56,8 @@ module.exports = class LanLinkExample extends Plugin {
 
   tap() {
     try {
-      // 4. Send any JSON value, up to 60 KB.
-      this.channel.send({ type: "tap" });
+      // 4. Send any JSON value, up to 60 KB. For the format, see docs/plugins.md.
+      this.channel.send({ v: 1, type: "tap" });
       this.mine++;
       this.modal?.draw();
     } catch (e) {
