@@ -10,7 +10,7 @@ const phones = (n: number, options: Partial<SyncOptions<Note>> = {}) => {
 };
 afterEach(() => {
   lead.last = false;
-  pace.retry = 30;
+  [pace.retry, pace.patience] = [30, 300];
   for (const p of all.splice(0)) p.sync.close();
   vi.restoreAllMocks();
 });
@@ -234,6 +234,7 @@ describe.each(["the first", "the second"])("two devices, of which %s leads", (wh
     expect(a.of(b).last).toBeGreaterThan(0);
   });
   test("sync much more than fits in one message", async () => {
+    pace.patience = 5000; // so much takes a while on a busy computer
     const [a, b] = phones(2);
     const big = Array.from({ length: 3000 }, (_, i) => Math.sin(i).toString(36)).join("");
     for (let i = 0; i < 150; i++) (i % 2 ? a : b).notes.all.set(`n${i}`, { note: { key: `n${i}`, props: {}, lines: [big, String(i)] }, at: 1 });

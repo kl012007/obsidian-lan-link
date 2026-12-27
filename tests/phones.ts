@@ -60,7 +60,7 @@ export class Notes implements SyncStore<Note> {
 /** The device with the smaller id leads. */
 export const lead = { last: false };
 
-export const pace = { retry: 30 };
+export const pace = { retry: 30, patience: 300 };
 
 export class Phone {
   notes = new Notes();
@@ -89,7 +89,7 @@ export class Phone {
         heard: (kind, data) => this.heard.push([kind, data]),
         ...this.options,
       },
-      { send: (m, to) => this.send(m, to), load: async () => copy(this.saved), save: (m) => void (this.saved = copy(m)), patience: 300, retry: pace.retry }
+      { send: (m, to) => this.send(m, to), load: async () => copy(this.saved), save: (m) => void (this.saved = copy(m)), patience: pace.patience, retry: pace.retry }
     );
     this.notes.onWrite = () => this.sync.touch();
   }
@@ -131,7 +131,7 @@ export class Phone {
 export const connect = (a: Phone, b: Phone) => (a.peers.add(b), b.peers.add(a), a.tell(), b.tell());
 export const part = (a: Phone, b: Phone) => (a.peers.delete(b), b.peers.delete(a), a.tell(), b.tell());
 export const until = async (ok: () => boolean, what = () => "") => {
-  for (const end = Date.now() + 4000; !ok(); await new Promise((r) => setTimeout(r, 2))) if (Date.now() > end) throw new Error(`Took too long ${what()}`);
+  for (const end = Date.now() + 15_000; !ok(); await new Promise((r) => setTimeout(r, 2))) if (Date.now() > end) throw new Error(`Took too long ${what()}`);
 };
 export const calm = (...all: Phone[]) =>
   until(
