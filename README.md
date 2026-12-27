@@ -32,14 +32,16 @@ The other device sees this one under the name in **This device's name**, which y
 - **Any file or folder:** open its menu in the file list and choose **Send to** with the name of the device.
 - **Everything:** tap **Send whole vault**. It says how many files that is and asks first.
 
-## Just one transfer
+## Just one transfer (experimental)
+
+This is off by default. To use it, turn on **Single transfers** under Settings → LAN Link **on both devices**. It hasn't been tested on many devices yet.
 
 To send something once without staying connected:
 
 - **On a computer**, tap **Send once** or **Receive once**. The other device taps **Scan code** and scans it, and that's all. There is no second code.
 - **On a phone**, tap **Send once**. Here the reply has to be scanned too, as phones don't let Obsidian listen for the other device. For a single scan between a phone and a computer, let the computer show the code; it works in both directions.
 
-It is encrypted like any other connection. Afterwards both devices disconnect and forget each other. The first device to scan the code gets the transfer, so don't show it to others. Both devices need LAN Link 0.9.0 or later.
+It is encrypted like any other connection. Afterwards both devices disconnect and forget each other. The first device to scan the code gets the transfer, so don't show it to others. Both devices need LAN Link 0.9.0 or later. In 0.9.0 it was always on.
 
 You can also right-click or long-press a file or folder and choose **Send once with a code**.
 

@@ -1,6 +1,6 @@
 # LAN Link protocol
 
-How two devices running LAN Link find, recognise and talk to each other. This describes version 0.9.0.
+How two devices running LAN Link find, recognise and talk to each other. This describes version 0.9.1.
 
 To use LAN Link from your own plugin you don't need any of this. See the [plugin guide](plugins.md).
 
@@ -190,7 +190,9 @@ Step 3 relies on changing the ICE user name and password in a local description.
 
 ## Single transfers
 
-*Since 0.9.0.* A connection for one transfer. Both devices make a new certificate for it and keep nothing: there is no `standby`, and `app` messages are ignored. Once everything is sent, the sender says `bye`.
+*Since 0.9.0. Experimental, and off by default since 0.9.1. A device that has it off refuses these codes.*
+
+A connection for one transfer. Both devices make a new certificate for it and keep nothing: there is no `standby`, and `app` messages are ignored. Once everything is sent, the sender says `bye`.
 
 The code has the same layout as in [Pairing](#pairing), with `2` in position 0. Position 1 says what the device showing it does:
 
