@@ -45,7 +45,7 @@ export interface SyncStore<U = unknown> {
    * then the newer one stays. Without this function that is always so.
    */
   merge?(key: Key, base: unknown, mine: U, theirs: U, theirsNewer: boolean): U | null;
-  /** The item that this one is a part of. It goes away together with it. */
+  /** The item that this one is a part of. It goes away together with it. An item with parts can't get another key. */
   parent?(key: Key): Key | undefined;
   /** Makes these changes, all at once if it can. What fails is tried again in the next round. */
   write(changes: SyncChange<U>[], from: SyncPeer): Promise<void>;

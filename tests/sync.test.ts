@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SyncOptions } from "../src/sync/types";
-import { calm, connect, copy, type Note, Notes, part, Phone, rest, sumOf, until } from "./phones";
+import { calm, connect, copy, lead, type Note, Notes, part, Phone, rest, sumOf, until } from "./phones";
 
 const all: Phone[] = [];
 const phones = (n: number, options: Partial<SyncOptions<Note>> = {}) => {
@@ -9,11 +9,13 @@ const phones = (n: number, options: Partial<SyncOptions<Note>> = {}) => {
   return made;
 };
 afterEach(() => {
+  lead.last = false;
   for (const p of all.splice(0)) p.sync.close();
   vi.restoreAllMocks();
 });
 
-describe("two devices", () => {
+describe.each(["the first", "the second"])("two devices, of which %s leads", (who) => {
+  beforeEach(() => void (lead.last = who === "the second"));
   test("get the same, and then each other's changes", async () => {
     const [a, b] = phones(2);
     a.put("dune", { status: "read" }, ["Good"]);
@@ -148,6 +150,45 @@ describe("two devices", () => {
     await calm(a, b);
     // Two of the parts were deleted there too, so nobody changed the rest.
     expect(a.look().map((x) => x.split(" ")[0])).toEqual(["q", "q/1"]);
+  });
+  test("keep a part that was changed, although it was deleted on the other one", async () => {
+    const [a, b] = phones(2);
+    for (const k of ["p", "p/1", "p/2"]) a.put(k);
+    connect(a, b);
+    await calm(a, b);
+    part(a, b);
+    a.drop("p/1");
+    a.drop("p/2");
+    b.put("p/1", {}, ["changed"]);
+    connect(a, b);
+    await calm(a, b);
+    expect(a.look()).toEqual(["p [] ", "p/1 [] changed"]);
+    part(a, b);
+    b.drop("p/1");
+    a.put("p/1", {}, ["again"]);
+    connect(a, b);
+    await calm(a, b);
+    expect(b.look()).toEqual(["p [] ", "p/1 [] changed,again"]);
+  });
+  test("leave alone what is changed at the moment that something for it arrives", async () => {
+    const [a, b] = phones(2);
+    for (const k of ["x", "y"]) a.put(k);
+    connect(a, b);
+    await calm(a, b);
+    for (const p of [a, b]) {
+      const { read } = p.notes;
+      let n = 0;
+      // Someone types between two looks at the notes.
+      p.notes.read = async () => {
+        if (n++ < 6) p.notes.all.get("x")!.note.lines.push(`${p.name}${n}`);
+        return read();
+      };
+    }
+    a.put("x", { p: "1" });
+    b.drop("y");
+    await until(() => a.look().length === 1 && a.look()[0] === b.look()[0]);
+    for (const n of [1, 2, 3, 4, 5, 6]) expect(a.look()[0]).toMatch(new RegExp(`A${n}\\b.*B${n}\\b`));
+    expect([a.notes.overwrites, b.notes.overwrites]).toEqual([0, 0]);
   });
   test("don't try forever if something can't be written", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

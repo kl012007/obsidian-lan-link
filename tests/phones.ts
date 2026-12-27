@@ -12,6 +12,8 @@ export class Notes implements SyncStore<Note> {
   all = new Map<Key, { note: Note; at: number }>();
   locked = new Set<Key>();
   trash: Note[] = [];
+  /** How often it was asked to write over something that changed in the meantime. It has to be never. */
+  overwrites = 0;
   refuse = (_: Key) => false;
   onWrite = () => {};
   read = async () => new Map<Key, SyncEntry | null>([...this.all].map(([k, { note, at }]) => [k, this.locked.has(k) ? null : { sum: sumOf(note), at }]));
@@ -37,7 +39,10 @@ export class Notes implements SyncStore<Note> {
     let failed = false;
     for (const { key, from, was, unit, replaced } of changes) {
       const old = this.all.get(from ?? key);
-      if ((old ? sumOf(old.note) : "") !== was) throw new Error("Someone wrote over a change");
+      if ((old ? sumOf(old.note) : "") !== was) {
+        this.overwrites++;
+        continue;
+      }
       if (this.refuse(key)) {
         failed = true;
         continue;
@@ -52,6 +57,9 @@ export class Notes implements SyncStore<Note> {
   }
 }
 
+/** The device with the smaller id leads. */
+export const lead = { last: false };
+
 export class Phone {
   notes = new Notes();
   sync!: Engine<Note>;
@@ -61,6 +69,7 @@ export class Phone {
   heard: unknown[] = [];
   lose = () => false;
   constructor(readonly name: string, private options: Partial<SyncOptions<Note>> = {}) {
+    if (!options.before) this.saved = { device: `${lead.last ? "zyxw"["ABCD".indexOf(name)] : name.toLowerCase()}000`, partners: {}, gone: {}, out: {} };
     this.open();
   }
   /** The plugin starts, also again after it was closed. */
