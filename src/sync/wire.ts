@@ -7,6 +7,8 @@ const MOST_PARTS = 4000;
 const LARGEST = 150_000_000;
 /** This many parts are on their way at a time, so that a long transfer doesn't fill up the connection. */
 const WINDOW = 6;
+/** Shorter ones are sent as they are. Packing them takes time and saves nothing. */
+const SHORT = 500;
 /** Unfinished transfers from one device. */
 const MOST_OPEN = 20;
 
@@ -32,6 +34,14 @@ function toBase64(data: Uint8Array): string {
   return btoa(out);
 }
 
+function unpack(data: string): string {
+  if (!data.startsWith("H")) return data;
+  const packed = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  // The last four bytes say how large it will be.
+  if (packed.length < 18 || new DataView(packed.buffer).getUint32(packed.length - 4, true) > LARGEST) throw new Error("Too large");
+  return strFromU8(gunzipSync(packed));
+}
+
 /** Sends JSON of any size, in parts. Everything that isn't finished when the connection drops is forgotten. */
 export class Wire {
   private out = new Map<string, Outgoing>();
@@ -50,7 +60,9 @@ export class Wire {
 
   /** Resolves to whether all of it arrived. */
   transfer(to: string, kind: string, data: unknown): Promise<boolean> {
-    const packed = toBase64(gzipSync(strToU8(JSON.stringify(data ?? null))));
+    const text = JSON.stringify(data ?? null);
+    // JSON never starts like a packed text, with H.
+    const packed = text.length < SHORT ? text : toBase64(gzipSync(strToU8(text)));
     const parts: string[] = [];
     for (let i = 0; i < packed.length; i += PART) parts.push(packed.slice(i, i + PART));
     if (parts.length > MOST_PARTS) return Promise.reject(new Error("This is too large to send."));
@@ -125,10 +137,7 @@ export class Wire {
     this.incoming.delete(key);
     let content: unknown;
     try {
-      const packed = Uint8Array.from(atob(entry.parts.join("")), (c) => c.charCodeAt(0));
-      // The last four bytes say how large it will be.
-      if (packed.length < 18 || new DataView(packed.buffer).getUint32(packed.length - 4, true) > LARGEST) throw new Error("Too large");
-      content = JSON.parse(strFromU8(gunzipSync(packed)));
+      content = JSON.parse(unpack(entry.parts.join("")));
     } catch {
       return (answer({ refused: true }), true);
     }
