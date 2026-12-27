@@ -66,8 +66,10 @@ export class LanLinkView extends ItemView {
       );
     }
 
-    const once = new Setting(el).setName("Just one transfer").addButton((b) => b.setButtonText("Send once").onClick(() => plugin.sendOnce()));
-    if (Platform.isDesktopApp) once.addButton((b) => b.setButtonText("Receive once").onClick(() => void plugin.showOnce(null)));
+    if (plugin.onceEnabled) {
+      const once = new Setting(el).setName("Just one transfer").addButton((b) => b.setButtonText("Send once").onClick(() => plugin.sendOnce()));
+      if (Platform.isDesktopApp) once.addButton((b) => b.setButtonText("Receive once").onClick(() => void plugin.showOnce(null)));
+    }
 
     const log = el.createDiv({ cls: "lan-link-log" });
     for (const e of plugin.log) log.createDiv({ cls: `lan-link-entry is-${e.kind}`, text: e.text });

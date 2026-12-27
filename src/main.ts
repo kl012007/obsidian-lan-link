@@ -8,6 +8,7 @@ import { CodeModal, PROTOCOL, ScanModal } from "./pairing";
 import { Peer } from "./peer";
 import { acceptPlugin, BRAT, findRepo, InstallAnswer, InstallModal, labelOf, lookUpRepos, packPlugin, PickPluginsModal, unpackPlugin } from "./plugins";
 import { dbGet, dbPut, loadCertificate, ResumeRecord } from "./reconnect";
+import { LanLinkSettings } from "./settings";
 import { cleanName, decode, encode, Signal } from "./signal";
 import { LanLinkView, VIEW_TYPE } from "./view";
 
@@ -23,6 +24,7 @@ interface OutgoingPlugin {
 }
 
 const NAME_KEY = "lan-link-device-name";
+const ONCE_KEY = "lan-link-single-transfers";
 
 export default class LanLinkPlugin extends Plugin {
   /** Every device that is connected, reconnecting, or that could reconnect. */
@@ -31,6 +33,8 @@ export default class LanLinkPlugin extends Plugin {
   private chosen: Peer | null = null;
   log: LogEntry[] = [];
   deviceName = "";
+  /** Single transfers are experimental, so they are off unless turned on in the settings. */
+  onceEnabled = false;
   readonly host = new ApiHost(this);
   /** For other plugins. See examples/lan-link-example. */
   readonly api: LanLinkApi = this.host.api;
@@ -60,6 +64,9 @@ export default class LanLinkPlugin extends Plugin {
       (this.app.loadLocalStorage(NAME_KEY) as string | null) ??
       (Platform.isIosApp ? "iPhone" : Platform.isAndroidApp ? "Android" : "Computer");
 
+    this.onceEnabled = this.app.loadLocalStorage(ONCE_KEY) === true;
+    this.addSettingTab(new LanLinkSettings(this.app, this));
+
     // Older versions saved a single device instead of a list.
     const saved = [(await dbGet(this.resumeKey).catch(() => null)) as ResumeRecord | ResumeRecord[] | null].flat();
     this.peers = saved.flatMap((r) => (r ? new Peer(this, r) : [])).filter((p) => p.record);
@@ -85,11 +92,20 @@ export default class LanLinkPlugin extends Plugin {
         return !!this.current;
       },
     });
-    this.addCommand({ id: "send-once", name: "Send once", callback: () => this.sendOnce() });
-    if (Platform.isDesktopApp) this.addCommand({ id: "receive-once", name: "Receive once", callback: () => void this.showOnce(null) });
+    const onceCommand = (id: string, name: string, run: () => void) =>
+      this.addCommand({
+        id,
+        name,
+        checkCallback: (checking) => {
+          if (this.onceEnabled && !checking) run();
+          return this.onceEnabled;
+        },
+      });
+    onceCommand("send-once", "Send once", () => this.sendOnce());
+    if (Platform.isDesktopApp) onceCommand("receive-once", "Receive once", () => void this.showOnce(null));
     this.registerEvent(
       this.app.workspace.on("file-menu", (menu, file) => {
-        menu.addItem((i) => i.setTitle("Send once with a code").setIcon("qr-code").onClick(() => void this.showOnce((to) => this.sendItem(file, to))));
+        if (this.onceEnabled) menu.addItem((i) => i.setTitle("Send once with a code").setIcon("qr-code").onClick(() => void this.showOnce((to) => this.sendItem(file, to))));
         for (const peer of this.open) {
           menu.addItem((i) => i.setTitle(`Send to ${peer.name}`).setIcon("radio-tower").onClick(() => void this.sendItem(file, peer)));
         }
@@ -124,6 +140,12 @@ export default class LanLinkPlugin extends Plugin {
     this.app.saveLocalStorage(NAME_KEY, this.deviceName);
   }
 
+  setOnceEnabled(on: boolean): void {
+    this.onceEnabled = on;
+    this.app.saveLocalStorage(ONCE_KEY, on);
+    this.refresh();
+  }
+
   async startPairing(): Promise<void> {
     await this.guard(async () => {
       const link = await this.newLink(Math.random().toString(36).slice(2, 8));
@@ -153,6 +175,9 @@ export default class LanLinkPlugin extends Plugin {
   async handleCode(input: string, fromLink = false): Promise<void> {
     await this.guard(async () => {
       const signal = decode(input);
+      if (signal.once && !this.onceEnabled) {
+        throw new Error("This code is for a single transfer, which is experimental. Turn it on in Settings → LAN Link, then scan again.");
+      }
       if (signal.once === "receive") return this.chooseOnce(`Send to ${signal.name}`, (give) => void this.answerOnce(signal, give));
       if (signal.once) {
         if (fromLink) new ReceiveModal(this.app, signal.name, () => void this.answerOnce(signal, null)).open();
