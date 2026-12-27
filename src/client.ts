@@ -24,14 +24,18 @@ export class LanLinkClient<U = unknown> {
   /** Null while LAN Link isn't there. */
   sync: LanLinkSync<U> | null = null;
   private api: Api | null = null;
-  private stopped = false;
+  private stopped = true;
+  private registered = false;
   private timer: number | undefined;
 
   constructor(private plugin: Plugin, private id: string, private options: SyncOptions<U>) {}
 
-  /** Call it once the data can be read. */
+  /** Call it once the data can be read, and again after `stop`. */
   start(): this {
+    this.stopped = false;
     this.attach();
+    if (this.registered) return this;
+    this.registered = true;
     const { app } = this.plugin;
     this.plugin.registerEvent(app.workspace.on("lan-link:ready" as "quit", () => this.attach()));
     // LAN Link can be turned off or updated at any time, and says nothing then.
@@ -39,6 +43,7 @@ export class LanLinkClient<U = unknown> {
     this.plugin.register(() => this.stop());
     return this;
   }
+  /** Nothing is synced until `start`, for example while files are moved. What is reported in the meantime isn't lost. */
   stop(): void {
     this.stopped = true;
     window.clearTimeout(this.timer);
@@ -113,6 +118,6 @@ export class LanLinkClient<U = unknown> {
     return Array.isArray(saved) ? (saved as [string, ...Key[]][]) : [];
   }
   private remember(what: [string, ...Key[]]): void {
-    if (!this.stopped) this.plugin.app.saveLocalStorage(this.lateKey, [...this.late, what].slice(-2000));
+    this.plugin.app.saveLocalStorage(this.lateKey, [...this.late, what].slice(-2000));
   }
 }

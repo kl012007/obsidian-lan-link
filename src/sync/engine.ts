@@ -648,6 +648,14 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
       else closed.add(k as Key);
     }
     const goneThere = new Map(lists(d.gone).map(([k, to]) => [k as Key, typeof to === "string" ? to : undefined]));
+    // It got another key after the checksums were compared, so what is known about that one is out of date.
+    const missed = [...goneThere].filter(([from]) => mine.has(from) || gone[from]?.to).map(([, to]) => to);
+    for (const from of theirs.keys()) missed.push(gone[from]?.to);
+    const more = missed.filter((to): to is Key => to !== undefined && !has(to));
+    if (more.length && !this.options.additive) {
+      for (const to of more) s.buckets.add(bucketOf(this.root(to)));
+      return this.pass(s, "list", { buckets: [...s.buckets] });
+    }
     const plan: Plan = { theirs, take: [], over: [], removeHere: [], removeThere: [] };
     const sumHere = (k?: Key) => (k === undefined ? undefined : mine.get(k)?.sum);
     const sumThere = (k?: Key) => (k === undefined ? undefined : theirs.get(k)?.[0]);
@@ -798,7 +806,8 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
       if (!item || theirs === null || store.sum(k as Key, theirs) !== sum) continue;
       const key = item.here ?? item.there!;
       const now = all.get(key);
-      if (now === null) continue;
+      // Deleted or moved here in the meantime. The next round finds out which.
+      if (now === null || (!now && item.here !== undefined)) continue;
       const before = item.base ?? base[key];
       let result: U = theirs;
       let [lostHere, lostThere] = [false, false];
