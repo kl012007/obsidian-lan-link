@@ -375,6 +375,33 @@ describe("changes that have to be accepted", () => {
     me.sync.setManual(other.name, false);
     await calm(me, other);
   });
+
+  test.each([0, 1])("can still be deletions after they met again (%i)", async (who) => {
+    const pair = phones(2);
+    const [me, other] = [pair[who], pair[1 - who]];
+    for (const k of ["k1", "k1/a", "k1/b", "k2", "k2/a", "m1"]) other.put(k);
+    connect(me, other);
+    await calm(me, other);
+    me.sync.setManual(other.name, true);
+    other.drop("k1");
+    other.drop("k2/a");
+    other.drop("m1");
+    const all = () => me.of(other)?.waiting.length === 3;
+    for (let i = 0; i < 3; i++) {
+      await until(all);
+      await rest();
+      part(me, other);
+      connect(me, other);
+    }
+    await until(all);
+    expect([me.look().length, other.look().length]).toEqual([6, 1]);
+    await me.sync.accept(other.name, ["k1"]);
+    await rest();
+    expect([me.look().length, other.look().length]).toEqual([3, 1]);
+    me.sync.setManual(other.name, false);
+    await calm(me, other);
+    expect(me.look()).toEqual(["k2 [] "]);
+  });
 });
 
 describe("messages of the plugin itself", () => {

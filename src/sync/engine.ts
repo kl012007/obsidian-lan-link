@@ -25,6 +25,8 @@ interface Item {
   here?: Key;
   there?: Key;
   base?: Base;
+  /** The key that it had when both were the same. */
+  from?: Key;
 }
 interface Plan {
   theirs: Map<Key, [sum: string, at: number]>;
@@ -664,7 +666,7 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
         if (!base[from] || here === there || done.has(here) || done.has(there)) return;
         if (!mine.has(here) || theirs.has(here) || !theirs.has(there) || mine.has(there)) return;
         done.add(here).add(there);
-        decide({ here, there, base: base[from] });
+        decide({ here, there, base: base[from], from });
       };
       for (const [from, to] of goneThere) if (to) pair(from, gone[from]?.to ?? from, to);
       for (const [from, { to }] of Object.entries(gone)) if (to) pair(from, to, goneThere.get(from) ?? from);
@@ -713,9 +715,15 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
     const pairOf = ({ here, there }: Item) => `${sumHere(here) ?? ""} ${sumThere(there) ?? ""}`;
     const keyOf = ({ here, there }: Item) => (here ?? there)!;
     const quiet = new Set<Key>();
+    /** Whoever accepts it later still has to know how it was. */
+    const waits = ({ here, there, from }: Item) => {
+      for (const k of [here, there, from]) if (k !== undefined) keep.add(k);
+      for (const k of theirs.keys()) if (this.root(k) === there) keep.add(k);
+    };
     const isQuiet = (item: Item) => {
       const k = keyOf(item);
       if (!partner.manual || (s.holds.get(k)?.pair !== pairOf(item) && partner.skipped?.[k] !== pairOf(item))) return false;
+      waits(item);
       return !!quiet.add(k);
     };
     const heldThere = new Map(lists(d.held).map(([k, sum]) => [k as Key, sum]));
@@ -723,6 +731,7 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
     const isHeldThere = (item: Item, offered: string | undefined) => {
       const k = (item.there ?? item.here)!;
       if (!heldThere.has(k) || heldThere.get(k) !== (offered ?? "")) return false;
+      waits(item);
       return recognized.push(k) > 0;
     };
     plan.take = plan.take.filter((i) => !isQuiet(i) && !isHeldThere(i, sumHere(i.here)));
