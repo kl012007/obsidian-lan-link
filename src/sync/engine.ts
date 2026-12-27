@@ -861,10 +861,14 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
   private async write(s: Session<U>, changes: Held<U>[]): Promise<void> {
     const all = await this.read();
     const { gone } = this.memory!;
+    const written = new Set(changes.filter((c) => c.unit !== null).map((c) => c.key));
     const now = changes.filter((c) => {
       const old = c.from ?? c.key;
       if (all.get(old) === null || (c.from !== undefined && all.has(c.key))) return false;
       if ((all.get(old)?.sum ?? "") !== c.was) return false;
+      // What it is a part of was deleted in the meantime.
+      const root = this.root(c.key);
+      if (c.unit !== null && root !== c.key && !all.has(root) && !written.has(root)) return false;
       return c.unit !== null || this.within(all, c.key).every(([k, sum]) => c.all[k] === sum);
     });
     if (!now.length) return;
