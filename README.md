@@ -63,7 +63,9 @@ Tap **Try demo** in LAN Link. It connects to a pretend device that echoes messag
 
 The devices talk over an encrypted WebRTC data channel. WebRTC normally needs a server to introduce the two sides; here the two QR codes carry that information instead. No STUN or TURN servers are configured.
 
-While connected, each device also keeps a spare connection waiting for the other, which is what makes reconnecting possible. It only accepts the encryption identity it was paired with. This relies on a WebRTC technique that Chrome plans to restrict; if a phone refuses it, you just scan again. See [`src/reconnect.ts`](src/reconnect.ts).
+While connected, each device also keeps a spare connection waiting for the other, which is what makes reconnecting possible. It only accepts the encryption identity it was paired with. This relies on a WebRTC technique that Chrome plans to restrict; if a phone refuses it, you just scan again.
+
+Every message and packet format is described in the [protocol](docs/protocol.md).
 
 ## Use it from your own plugin
 
@@ -73,27 +75,12 @@ Copy [`examples/lan-link-example`](examples/lan-link-example), change the `id` a
 const api = this.app.plugins.plugins["lan-link"]?.api;
 const channel = api.channel(this.manifest.id);
 
-this.register(channel.onStatus((connected, peerName) => { /* ... */ }));
-this.register(channel.onMessage((data) => { /* ... */ }));
-channel.send({ type: "hello" });
+this.register(channel.onPeers((peers) => { /* ... */ }));
+this.register(channel.onMessage((data, from) => { /* ... */ }));
+channel.send({ v: 1, type: "hello" });
 ```
 
-| Member | What it does |
-| --- | --- |
-| `api.version` | Currently `1` |
-| `api.connected`, `api.peerName`, `api.isDemo` | Current state of the chosen device |
-| `api.peers` | Every connected device, as `{ id, name }`. The `id` stays the same after reconnecting (0.4.0 and later) |
-| `api.open()` | Opens the LAN Link panel so the user can connect |
-| `api.sendFile(tfile)` | Sends a vault file |
-| `api.channel(id)` | A lane to the same plugin on the other devices |
-| `channel.send(data, to)` | Sends a JSON value up to 60 KB; throws if not connected. `to` is a device's `id`; without it, the chosen device gets it |
-| `channel.onMessage(cb)`, `channel.onStatus(cb)` | Subscribe; each returns an unsubscribe function. Messages come with the `{ id, name }` of the sender |
-| `channel.onPeers(cb)` | Called with all connected devices, now and whenever one comes or goes (0.4.0 and later) |
-
-- Plugins load in any order. Attach in `onLayoutReady`, and again on the workspace event `lan-link:ready`, as the example does.
-- Messages are dropped if the other device doesn't have your plugin running. There is no delivery receipt.
-- Treat received data as untrusted: check it before using it.
-- The full types are in [`src/api.ts`](src/api.ts).
+The [plugin guide](docs/plugins.md) has the full reference, a recommended message format, and what to look out for.
 
 ## Important Notice
 
