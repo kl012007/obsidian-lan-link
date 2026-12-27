@@ -1,7 +1,7 @@
 {
   "id": "lan-link",
   "name": "LAN Link",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "minAppVersion": "1.5.0",
   "description": "Connect two phones directly over Wi-Fi to exchange notes, files and messages. No server or computer needed.",
   "author": "LAN Link",

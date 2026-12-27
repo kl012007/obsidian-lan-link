@@ -7,6 +7,8 @@ const MAX_FILE = 200 * 1024 * 1024;
 export interface OutgoingFile {
   path: string;
   data: ArrayBuffer;
+  /** A packed plugin (see plugins.ts) for the other device to ask its user about, not a vault file. */
+  plugin?: boolean;
 }
 export type SendResult = { status: "saved"; path: string } | { status: "same" };
 
@@ -41,6 +43,10 @@ export interface LinkEvents {
   onApp(channel: string, data: unknown): void;
   /** True when we already hold an identical file at that path. Throws to refuse the file. */
   hasFile(path: string, size: number, hash: string): Promise<boolean>;
+  /** The other device offers a plugin. Nobody has agreed to it yet. */
+  onPlugin(data: ArrayBuffer): void;
+  /** What became of a plugin sent from here. */
+  onPluginResult(text: string): void;
   /** Returns the path the file was actually saved at. */
   saveFile(path: string, data: ArrayBuffer): Promise<string>;
 }
@@ -51,7 +57,8 @@ type Control =
   | { t: "standby"; code: string; credentials: Credentials }
   | { t: "bye" }
   | { t: "app"; ch: string; data: unknown }
-  | { t: "file"; id: number; path: string; size: number; hash: string }
+  | { t: "file"; id: number; path: string; size: number; hash: string; plugin?: boolean }
+  | { t: "plugin-result"; text: string }
   | { t: "want"; id: number }
   | { t: "same"; id: number }
   | { t: "saved"; id: number; path: string }
@@ -72,7 +79,7 @@ export class Link implements Connection {
   private channel: RTCDataChannel | null = null;
   private opened = false;
   private closed = false;
-  private incoming: { id: number; path: string; buf: Uint8Array; got: number } | null = null;
+  private incoming: { id: number; path: string; plugin: boolean; buf: Uint8Array; got: number } | null = null;
   /** Control messages are handled strictly in order, even though saving is async. */
   private inbox: Promise<void> = Promise.resolve();
   private outbox: Promise<unknown> = Promise.resolve();
@@ -167,6 +174,10 @@ export class Link implements Connection {
     this.channel.send(raw);
   }
 
+  sendPluginResult(text: string): void {
+    this.send({ t: "plugin-result", text });
+  }
+
   /** Files go one at a time; calls made meanwhile wait their turn. */
   sendFile(file: OutgoingFile): Promise<SendResult> {
     const run = this.outbox.then(() => this.transfer(file));
@@ -227,7 +238,7 @@ export class Link implements Connection {
     this.channel.send(JSON.stringify(m));
   }
 
-  private async transfer({ path, data }: OutgoingFile): Promise<SendResult> {
+  private async transfer({ path, data, plugin }: OutgoingFile): Promise<SendResult> {
     if (data.byteLength > MAX_FILE) throw new Error("File is larger than 200 MB");
     const id = this.nextId++;
     const reply = () =>
@@ -238,7 +249,7 @@ export class Link implements Connection {
     try {
       let answer = reply();
       // Registered above first, so a fast reply can't be missed.
-      this.send({ t: "file", id, path, size: data.byteLength, hash: hash(data) });
+      this.send({ t: "file", id, path, size: data.byteLength, hash: hash(data), plugin });
       const first = await answer;
       if (first.t === "same") return { status: "same" };
       if (first.t === "error") throw new Error(first.reason);
@@ -292,6 +303,9 @@ export class Link implements Connection {
       case "app":
         this.events.onApp(String(m.ch), m.data);
         return;
+      case "plugin-result":
+        this.events.onPluginResult(String(m.text).slice(0, 300));
+        return;
       case "file":
         return this.offerReceived(m);
       default:
@@ -302,8 +316,9 @@ export class Link implements Connection {
   private async offerReceived(m: Extract<Control, { t: "file" }>): Promise<void> {
     try {
       if (!Number.isInteger(m.size) || m.size < 0 || m.size > MAX_FILE) throw new Error("File is too large");
-      if (await this.events.hasFile(m.path, m.size, m.hash)) return this.send({ t: "same", id: m.id });
-      this.incoming = { id: m.id, path: m.path, buf: new Uint8Array(m.size), got: 0 };
+      const plugin = m.plugin === true;
+      if (!plugin && (await this.events.hasFile(m.path, m.size, m.hash))) return this.send({ t: "same", id: m.id });
+      this.incoming = { id: m.id, path: m.path, plugin, buf: new Uint8Array(m.size), got: 0 };
       this.send({ t: "want", id: m.id });
       if (m.size === 0) await this.finishFile();
     } catch (e) {
@@ -325,7 +340,11 @@ export class Link implements Connection {
     if (!f) return;
     this.incoming = null;
     try {
-      const path = await this.events.saveFile(f.path, f.buf.buffer as ArrayBuffer);
+      const data = f.buf.buffer as ArrayBuffer;
+      let { path } = f;
+      // Not awaited: messages and files must keep flowing while the user decides.
+      if (f.plugin) this.events.onPlugin(data);
+      else path = await this.events.saveFile(path, data);
       this.send({ t: "saved", id: f.id, path });
     } catch (e) {
       this.send({ t: "error", id: f.id, reason: (e as Error).message });

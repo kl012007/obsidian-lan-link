@@ -49,7 +49,8 @@ export class LanLinkView extends ItemView {
     if (connected) {
       new Setting(el)
         .addButton((b) => b.setButtonText("Send this note").setCta().onClick(() => plugin.sendActive()))
-        .addButton((b) => b.setButtonText("Send whole vault").onClick(() => plugin.confirmSendVault()));
+        .addButton((b) => b.setButtonText("Send whole vault").onClick(() => plugin.confirmSendVault()))
+        .addButton((b) => b.setButtonText("Send a plugin").onClick(() => plugin.pickPlugin()));
       new Setting(el)
         .setName("Connect another device")
         .addButton((b) => b.setButtonText("Show code").onClick(() => plugin.startPairing()))

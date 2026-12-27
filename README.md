@@ -1,6 +1,6 @@
 # LAN Link for Obsidian
 
-Connects devices running Obsidian directly over Wi-Fi, phone to phone. No computer, account or server is involved, and no internet is needed. Send messages, notes, folders or a whole vault.
+Connects devices running Obsidian directly over Wi-Fi, phone to phone. No computer, account or server is involved, and no internet is needed. Send messages, notes, folders, a whole vault or a plugin.
 
 ## Install (on both devices)
 
@@ -26,6 +26,15 @@ To scan with the front camera, tap **Use front camera** on the scanning screen (
 
 One device can be connected to several others at once, for example a computer to three phones. On that device, tap **Show code** or **Scan code** again for each one. Messages and files go to the device marked **Chosen**. The others aren't connected to each other.
 
+## Send a plugin
+
+Tap **Send a plugin** and pick one. It works for any installed plugin, from the community list, from BRAT or copied in by hand, and the other device needs no internet.
+
+- The other device asks first. Nothing is installed until someone there taps **Install**. Plugins can read and change the whole vault, so only accept ones from people you trust.
+- Settings are not sent, as they can hold passwords or keys. If the other device already has the plugin, it is replaced and keeps its own settings.
+- Plugins from the community list get updates as usual. For one from BRAT, add its repository to BRAT on the other device too; LAN Link shows its name if it can tell which one it is.
+- Both devices need LAN Link 0.6.0 or later.
+
 ## Try it with one phone
 
 Tap **Try demo** in LAN Link. It connects to a pretend device that echoes messages back. Nothing leaves your phone.
@@ -34,12 +43,12 @@ Tap **Try demo** in LAN Link. It connects to a pretend device that echoes messag
 
 ## Good to know
 
-- Nothing is overwritten or deleted. If a different file already has that name, the new one is saved as `Note (from Name).md`. Identical files are skipped.
+- No files in your vault are overwritten or deleted. If a different file already has that name, the new one is saved as `Note (from Name).md`. Identical files are skipped.
 - This sends files on request. It is not continuous sync.
 - If the link drops, or Obsidian is closed on one device, they reconnect by themselves as long as Obsidian stayed open on the other one. Tap **Disconnect** to stop that.
 - If Obsidian was closed on both ends of a connection, you need to scan again. Phones pick a new random port each time, so there is no fixed address to go back to.
 - Phones can't find each other automatically. Obsidian's mobile app gives plugins no access to mDNS or other network discovery.
-- Hidden folders such as `.obsidian` are never accepted from the other device.
+- Hidden folders such as `.obsidian` are never accepted from the other device. Plugins are the one exception, and only after you agree to each one.
 - Files are limited to 200 MB each.
 
 ## If it won't connect

@@ -185,6 +185,11 @@ export class Peer {
         new Notice(`${this.name}: ${text}`);
       },
       onApp: (channel, data) => plugin.host.deliver(channel, data, { id: this.id, name: this.name }),
+      onPlugin: (data) => void plugin.receivePlugin(data, this),
+      onPluginResult: (text) => {
+        plugin.addLog("info", `${this.name}: ${text}`);
+        new Notice(`${this.name}: ${text}`);
+      },
       hasFile: (path, size, h) => plugin.hasFile(path, size, h),
       saveFile: (path, data) => plugin.saveFile(path, data, this.name),
     };
