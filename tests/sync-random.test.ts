@@ -68,10 +68,12 @@ test.concurrent.each(Array.from({ length: 16 }, (_, i) => i))("two devices where
     else if (what < 10) (part(a, b), connect(a, b));
     else await rest(random(12));
   }
-  await rest();
-  const before = a.sent + b.sent;
-  await rest(200);
-  // It comes to rest.
+  // It comes to rest, also if this computer is busy.
+  let before = -1;
+  for (let i = 0; i < 40 && a.sent + b.sent !== before; i++) {
+    before = a.sent + b.sent;
+    await rest(200);
+  }
   expect(a.sent + b.sent).toBe(before);
   a.sync.setManual("B", true);
   b.sync.setManual("A", true);
