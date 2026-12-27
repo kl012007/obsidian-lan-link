@@ -1,0 +1,118 @@
+import type { App, Plugin } from "obsidian";
+import type { Key, LanLinkSync, SyncOptions } from "./sync/types";
+
+export type * from "./sync/types";
+
+/** The part of LAN Link that this needs. */
+interface Api {
+  version: number;
+  open(): void;
+  sync?<U>(id: string, options: SyncOptions<U>): LanLinkSync<U>;
+}
+interface Plugins {
+  plugins: Record<string, { api?: Api } | undefined>;
+  manifests: Record<string, unknown>;
+}
+
+const LINK = "lan-link";
+
+/**
+ * For plugins that sync with LAN Link. This is bundled with the plugin: it finds LAN Link, also if that is turned on,
+ * off or updated later, and remembers what was deleted here while it isn't there.
+ */
+export class LanLinkClient<U = unknown> {
+  /** Null while LAN Link isn't there. */
+  sync: LanLinkSync<U> | null = null;
+  private api: Api | null = null;
+  private stopped = false;
+  private timer: number | undefined;
+
+  constructor(private plugin: Plugin, private id: string, private options: SyncOptions<U>) {}
+
+  /** Call it once the data can be read. */
+  start(): this {
+    this.attach();
+    const { app } = this.plugin;
+    this.plugin.registerEvent(app.workspace.on("lan-link:ready" as "quit", () => this.attach()));
+    // LAN Link can be turned off or updated at any time, and says nothing then.
+    this.plugin.registerInterval(window.setInterval(() => !this.stopped && this.find() !== this.api && this.attach(), 2000));
+    this.plugin.register(() => this.stop());
+    return this;
+  }
+  stop(): void {
+    this.stopped = true;
+    window.clearTimeout(this.timer);
+    this.sync?.close();
+    this.sync = this.api = null;
+  }
+
+  private get plugins(): Plugins {
+    return (this.plugin.app as App & { plugins: Plugins }).plugins;
+  }
+  private find(): Api | null {
+    return this.plugins.plugins[LINK]?.api ?? null;
+  }
+  private attach(): void {
+    if (this.stopped) return;
+    const api = this.find();
+    if (api === this.api && (this.sync || !api)) return;
+    this.sync?.close();
+    this.sync = null;
+    this.api = api;
+    if (api?.version === 1 && api.sync) {
+      const sync = (this.sync = api.sync(this.id, this.options));
+      const late = this.late;
+      for (const [what, ...keys] of late) {
+        if (what === "deleted") sync.deleted(keys);
+        else if (what === "moved") sync.moved(keys[0], keys[1]);
+        else sync.left(keys[0]);
+      }
+      if (late.length) void sync.ready.then(() => this.sync === sync && this.plugin.app.saveLocalStorage(this.lateKey, null));
+    }
+    this.options.changed?.();
+  }
+
+  /** missing: LAN Link isn't installed. off: it is, but isn't turned on. old: it has to be updated to 1.0.0 or newer. */
+  get state(): "missing" | "off" | "old" | "ready" {
+    if (this.sync) return "ready";
+    return this.api ? "old" : this.plugins.manifests?.[LINK] ? "off" : "missing";
+  }
+  /** Shows LAN Link, to connect a device. */
+  open(): void {
+    this.api?.open();
+  }
+
+  /** Something changed here. Waits until nothing did for a moment. */
+  touch(wait = 1200): void {
+    window.clearTimeout(this.timer);
+    this.timer = window.setTimeout(() => this.sync?.touch(), wait);
+  }
+  deleted(keys: Key | Key[]): void {
+    if (this.sync) this.sync.deleted(keys);
+    else this.remember(["deleted", ...[keys].flat()]);
+    this.touch();
+  }
+  moved(from: Key, to: Key): void {
+    if (this.sync) this.sync.moved(from, to);
+    else this.remember(["moved", from, to]);
+    this.touch();
+  }
+  left(key: Key): void {
+    if (this.sync) this.sync.left(key);
+    else this.remember(["left", key]);
+    this.touch();
+  }
+
+  // What happened while LAN Link wasn't there
+
+  private get lateKey(): string {
+    return `${this.id}-lan-link`;
+  }
+  private get late(): [string, ...Key[]][] {
+    const saved = this.plugin.app.loadLocalStorage(this.lateKey) as unknown;
+    return Array.isArray(saved) ? (saved as [string, ...Key[]][]) : [];
+  }
+  private remember(what: [string, ...Key[]]): void {
+    if (!this.stopped) this.plugin.app.saveLocalStorage(this.lateKey, [...this.late, what].slice(-2000));
+  }
+}

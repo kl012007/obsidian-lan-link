@@ -419,8 +419,11 @@ export default class LanLinkPlugin extends Plugin {
   }
 
   /** Per vault, as all vaults on a device share one database. */
+  get vaultId(): string {
+    return (this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName();
+  }
   private get resumeKey(): string {
-    return `resume:${(this.app as unknown as { appId?: string }).appId ?? this.app.vault.getName()}`;
+    return `resume:${this.vaultId}`;
   }
 
   savePeers(): void {

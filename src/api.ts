@@ -1,6 +1,9 @@
 import type { TFile } from "obsidian";
 import type { SendResult } from "./link";
 import type LanLinkPlugin from "./main";
+import { dbGet, dbPut } from "./reconnect";
+import { Engine } from "./sync/engine";
+import type { LanLinkSync, SyncOptions } from "./sync/types";
 
 /** What other plugins get from `app.plugins.plugins["lan-link"].api`. */
 export interface LanLinkApi {
@@ -15,6 +18,11 @@ export interface LanLinkApi {
   open(): void;
   /** A private lane to the same plugin on the other device. Use your plugin id. */
   channel(id: string): LanLinkChannel;
+  /**
+   * Keeps the data of a plugin the same on several devices. Use your plugin id, or start with it if you need more than
+   * one. See docs/sync.md. Since 1.0.0.
+   */
+  sync<U>(id: string, options: SyncOptions<U>): LanLinkSync<U>;
   /** Sends a vault file. Never overwrites anything on the other device. */
   sendFile(file: TFile): Promise<SendResult>;
 }
@@ -47,9 +55,10 @@ export class ApiHost {
   private messageCbs = new Map<string, Set<MessageCb>>();
   private statusCbs = new Set<StatusCb>();
   private peersCbs = new Set<PeersCb>();
+  private engines = new Map<string, { close(): void }>();
   readonly api: LanLinkApi;
 
-  constructor(plugin: LanLinkPlugin) {
+  constructor(plugin: LanLinkPlugin, private memory: { get(key: string): Promise<unknown>; put(key: string, value: unknown): Promise<unknown> } = { get: dbGet, put: dbPut }) {
     const host = this;
     const live = () => (plugin.link?.isOpen ? plugin.link : null);
     const need = (to?: string) => {
@@ -73,6 +82,28 @@ export class ApiHost {
       },
       open: () => void plugin.openView(),
       sendFile: async (file) => need().sendFile({ path: file.path, data: await plugin.app.vault.readBinary(file) }),
+      sync<U>(id: string, options: SyncOptions<U>) {
+        if (!id) throw new Error("LAN Link: syncing needs an id");
+        host.engines.get(id)?.close();
+        const channel = host.api.channel(`sync ${id}`);
+        // Kept by LAN Link, as it can be more than a plugin may store on a phone. All vaults on a device share one database.
+        const key = () => `sync:${plugin.vaultId}:${id}`;
+        const engine = new Engine<U>(options, { send: (m, to) => channel.send(m, to), load: () => host.memory.get(key()), save: (m) => void host.memory.put(key(), plain(m)).catch((e) => console.error("LAN Link: couldn't save what was synced", e)) });
+        const stops = [
+          channel.onMessage((data, from) => engine.receive(data, from)),
+          // From before the plugin used this.
+          host.api.channel(id).onMessage((_, from) => engine.isOld(from.id)),
+          channel.onPeers((peers) => engine.setPeers(peers.filter((p) => p.id !== "demo"))),
+        ];
+        const close = engine.close.bind(engine);
+        engine.close = () => {
+          stops.forEach((stop) => stop());
+          if (host.engines.get(id) === engine) host.engines.delete(id);
+          close();
+        };
+        host.engines.set(id, engine);
+        return engine;
+      },
       channel(id) {
         if (!id) throw new Error("LAN Link: a channel needs an id");
         return {
@@ -107,11 +138,15 @@ export class ApiHost {
   }
 
   clear(): void {
+    [...this.engines.values()].forEach((e) => e.close());
     this.messageCbs.clear();
     this.statusCbs.clear();
     this.peersCbs.clear();
   }
 }
+
+/** Without anything that a database can't store. */
+const plain = (x: unknown): unknown => JSON.parse(JSON.stringify(x));
 
 /** One plugin's broken listener must not break the link or other plugins. */
 function safely(run: () => void): void {
