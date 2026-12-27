@@ -60,6 +60,8 @@ export class Notes implements SyncStore<Note> {
 /** The device with the smaller id leads. */
 export const lead = { last: false };
 
+export const pace = { retry: 30 };
+
 export class Phone {
   notes = new Notes();
   sync!: Engine<Note>;
@@ -69,6 +71,8 @@ export class Phone {
   heard: unknown[] = [];
   sent = 0;
   lose = () => false;
+  /** How long a message is on its way. */
+  delay = (_: { kind?: string }) => 0;
   constructor(readonly name: string, private options: Partial<SyncOptions<Note>> = {}) {
     if (!options.before) this.saved = { device: `${lead.last ? "zyxw"["ABCD".indexOf(name)] : name.toLowerCase()}000`, partners: {}, gone: {}, out: {} };
     this.open();
@@ -85,7 +89,7 @@ export class Phone {
         heard: (kind, data) => this.heard.push([kind, data]),
         ...this.options,
       },
-      { send: (m, to) => this.send(m, to), load: async () => copy(this.saved), save: (m) => void (this.saved = copy(m)), patience: 300, retry: 30 }
+      { send: (m, to) => this.send(m, to), load: async () => copy(this.saved), save: (m) => void (this.saved = copy(m)), patience: 300, retry: pace.retry }
     );
     this.notes.onWrite = () => this.sync.touch();
   }
@@ -96,7 +100,7 @@ export class Phone {
     if (text.length > 60_000) throw new Error("Too long");
     const { sync } = other;
     this.sent++;
-    if (!this.lose()) setTimeout(() => this.peers.has(other) && sync.receive(JSON.parse(text), { id: this.name, name: this.name }), 0);
+    if (!this.lose()) setTimeout(() => this.peers.has(other) && sync.receive(JSON.parse(text), { id: this.name, name: this.name }), this.delay(m as { kind?: string }));
   }
   tell() {
     this.sync.setPeers([...this.peers].map(({ name }) => ({ id: name, name })));
