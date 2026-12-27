@@ -22,6 +22,16 @@ To scan with the front camera, tap **Use front camera** on the scanning screen (
 
 **On Android**, Obsidian isn't allowed to use the camera directly, so tap **Take photo of code** instead. For the front camera, switch to it in the camera app that opens. You can also use **Copy code** and paste it on the other device.
 
+Keep the screen on and Obsidian open while you're connected. A locked phone pauses Obsidian and drops the link. LAN Link keeps the screen on by itself where the device allows it.
+
+The other device sees this one under the name in **This device's name**, which you can change in LAN Link while you aren't connected.
+
+## Send notes, folders or the whole vault
+
+- **The open note:** tap **Send this note** in LAN Link, or run the command **Send current note**.
+- **Any file or folder:** open its menu in the file list and choose **Send to** with the name of the device.
+- **Everything:** tap **Send whole vault**. It says how many files that is and asks first.
+
 ## More than two devices
 
 One device can be connected to several others at once, for example a computer to three phones. On that device, tap **Show code** or **Scan code** again for each one. Messages and files go to the device marked **Chosen**. The others aren't connected to each other.
@@ -47,7 +57,7 @@ Tap **Try demo** in LAN Link. It connects to a pretend device that echoes messag
 
 - No files in your vault are overwritten or deleted. If a different file already has that name, the new one is saved as `Note (from Name).md`. Identical files are skipped.
 - This sends files on request. It is not continuous sync.
-- If the link drops, or Obsidian is closed on one device, they reconnect by themselves as long as Obsidian stayed open on the other one. Tap **Disconnect** to stop that.
+- If the link drops, or Obsidian is closed on one device, they reconnect by themselves as long as Obsidian stayed open on the other one. This works for up to 24 hours after the connection was made. After that, scan again. Tap **Disconnect** to stop that.
 - If Obsidian was closed on both ends of a connection, you need to scan again. Phones pick a new random port each time, so there is no fixed address to go back to.
 - Phones can't find each other automatically. Obsidian's mobile app gives plugins no access to mDNS or other network discovery.
 - Hidden folders such as `.obsidian` are never accepted from the other device. Plugins are the one exception, and only after you agree to each one.
