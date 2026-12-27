@@ -18,7 +18,9 @@ Connects devices running Obsidian directly over Wi-Fi, phone to phone. No comput
 3. Device 2: tap **Scan code** and scan it. It shows a reply code.
 4. Device 1: tap **Scan reply** and scan that.
 
-**On Android**, Obsidian isn't allowed to use the camera directly, so tap **Take photo of code** instead. You can also use **Copy code** and paste it on the other device.
+To scan with the front camera, tap **Use front camera** on the scanning screen (**Switch camera** on most computers). It is only there if the device has more than one camera, and the choice is remembered on that device. The front camera's picture is shown as in a mirror; this doesn't affect scanning.
+
+**On Android**, Obsidian isn't allowed to use the camera directly, so tap **Take photo of code** instead. For the front camera, switch to it in the camera app that opens. You can also use **Copy code** and paste it on the other device.
 
 ## More than two devices
 
@@ -92,7 +94,7 @@ Bump `version` in `manifest.json` (and add it to `versions.json`), then push to 
 
 ## Build
 
-`npm install && npm run build`
+`npm install && npm run build`, and `npm test` for the tests.
 
 ## License
 
