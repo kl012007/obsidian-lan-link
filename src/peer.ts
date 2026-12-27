@@ -185,7 +185,7 @@ export class Peer {
         new Notice(`${this.name}: ${text}`);
       },
       onApp: (channel, data) => plugin.host.deliver(channel, data, { id: this.id, name: this.name }),
-      onPlugin: (data) => void plugin.receivePlugin(data, this),
+      onPlugin: (data) => plugin.receivePlugin(data, this),
       onPluginResult: (text) => {
         plugin.addLog("info", `${this.name}: ${text}`);
         new Notice(`${this.name}: ${text}`);

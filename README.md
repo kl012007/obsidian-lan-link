@@ -1,6 +1,6 @@
 # LAN Link for Obsidian
 
-Connects devices running Obsidian directly over Wi-Fi, phone to phone. No computer, account or server is involved, and no internet is needed. Send messages, notes, folders, a whole vault or a plugin.
+Connects devices running Obsidian directly over Wi-Fi, phone to phone. No computer, account or server is involved, and no internet is needed. Send messages, notes, folders, a whole vault or plugins.
 
 ## Install (on both devices)
 
@@ -26,11 +26,11 @@ To scan with the front camera, tap **Use front camera** on the scanning screen (
 
 One device can be connected to several others at once, for example a computer to three phones. On that device, tap **Show code** or **Scan code** again for each one. Messages and files go to the device marked **Chosen**. The others aren't connected to each other.
 
-## Send a plugin
+## Send plugins
 
-Tap **Send a plugin** and pick one. It works for any installed plugin, from the community list, from BRAT or copied in by hand, and the other device needs no internet.
+Tap **Send plugins**, tick one or more, then tap **Send**. It works for any installed plugin, from the community list, from BRAT or copied in by hand, and the other device needs no internet.
 
-- The other device asks first. Nothing is installed until someone there taps **Install**. Plugins can read and change the whole vault, so only accept ones from people you trust.
+- The other device asks about each plugin separately, one after another. Nothing is installed until someone there taps **Install**. Plugins can read and change the whole vault, so only accept ones from people you trust.
 - Settings are not sent, as they can hold passwords or keys. If the other device already has the plugin, it is replaced and keeps its own settings.
 - Plugins from the community list get updates as usual.
 - A plugin from BRAT is also added to BRAT's list on the other device, so it gets updates there too. This needs BRAT to be turned on there, and can be switched off when installing. It follows the latest version, even if you froze it at an older one.
