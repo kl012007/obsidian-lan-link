@@ -72,3 +72,6 @@
   max-width: 340px;
   margin: 0 auto;
 }
+.lan-link-video.is-mirrored {
+  transform: scaleX(-1);
+}
