@@ -4,6 +4,8 @@ import { ApiHost, LanLinkChannel } from "../src/api";
 import { hash } from "../src/link";
 import type LanLinkPlugin from "../src/main";
 import { decode, encode, toSdp } from "../src/signal";
+import { Engine } from "../src/sync/engine";
+import type { SyncStore } from "../src/sync/types";
 
 const read = (name: string) => readFileSync(new URL(`../docs/${name}`, import.meta.url), "utf8");
 /** The examples in a document that are marked as checked, without the fences around them. */
@@ -52,10 +54,28 @@ test("the code for confirmations in plugins.md works", async () => {
   expect(await from.send("x", "nobody", 2, 10)).toBe(false);
 });
 
+test("the store in sync.md works", async () => {
+  type Item = { text: string; at: number };
+  const Items = new Function(`${checked("sync.md")[0]}; return Items;`)() as new () => SyncStore<Item> & { all: Map<string, Item> };
+  const stores = [new Items(), new Items()];
+  const engines: Engine<Item>[] = stores.map((store, i) => new Engine<Item>({ store, partners: "all" }, { send: (m, _to) => void setTimeout(() => engines[1 - i].receive(JSON.parse(JSON.stringify(m)), { id: `device${i}`, name: "" })), load: async () => null, save: () => {} }));
+  const both = (check: () => void) => vi.waitFor(() => (check(), expect(engines.map((e) => e.devices[0]?.state)).toEqual(["synced", "synced"])));
+  stores[0].all.set("a", { text: "one", at: 1 });
+  stores[1].all.set("b", { text: "two words", at: 1 });
+  engines.forEach((e, i) => e.setPeers([{ id: `device${1 - i}`, name: "" }]));
+  await both(() => stores.forEach((s) => expect([...s.all.keys()].sort()).toEqual(["a", "b"])));
+  stores[1].all.set("a", { text: "newer", at: 2 });
+  stores[1].all.delete("b");
+  engines[1].deleted("b");
+  engines[1].touch();
+  await both(() => stores.forEach((s) => expect([...s.all]).toEqual([["a", { text: "newer", at: 2 }]])));
+  engines.forEach((e) => e.close());
+});
+
 test("links between the documents lead somewhere", () => {
   const slug = (s: string) => s.trim().toLowerCase().replace(/[^\w\s-]/g, "").replace(/\s/g, "-");
   const anchors = (text: string) => [...text.matchAll(/^#+ (.+)$/gm)].map((m) => slug(m[1]));
-  for (const name of ["protocol.md", "plugins.md"]) {
+  for (const name of ["protocol.md", "plugins.md", "sync.md"]) {
     for (const [, file, anchor] of read(name).matchAll(/\]\((?!http)([^)#]*)(?:#([^)]*))?\)/g)) {
       if (file.startsWith("../")) expect(() => readFileSync(new URL(`../docs/${file}${/\.\w+$/.test(file) ? "" : "/main.js"}`, import.meta.url))).not.toThrow();
       else if (anchor) expect(anchors(read(file || name)), `${name} → ${file}#${anchor}`).toContain(anchor);

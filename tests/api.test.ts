@@ -44,7 +44,7 @@ class Vault {
     this.host = null;
     delete this.plugins.plugins["lan-link"];
     this.other?.host?.statusChanged();
-    this.tell();
+    // Obsidian tells nobody.
   }
   client() {
     return new LanLinkClient<Note>(this.plugin, "test", { store: this.notes, partners: "all", changed: () => this.changes++ }).start();
