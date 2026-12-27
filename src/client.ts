@@ -51,6 +51,10 @@ export class LanLinkClient<U = unknown> {
     this.sync = this.api = null;
   }
 
+  /** LAN Link says nothing when it is turned off, and what it gets after that is lost. */
+  private get live(): LanLinkSync<U> | null {
+    return this.sync && this.find() === this.api ? this.sync : null;
+  }
   private get plugins(): Plugins {
     return (this.plugin.app as App & { plugins: Plugins }).plugins;
   }
@@ -97,17 +101,17 @@ export class LanLinkClient<U = unknown> {
     this.timer = window.setTimeout(() => this.sync?.touch(), wait);
   }
   deleted(keys: Key | Key[]): void {
-    if (this.sync) this.sync.deleted(keys);
+    if (this.live) this.live.deleted(keys);
     else this.remember(["deleted", ...[keys].flat()]);
     this.touch();
   }
   moved(from: Key, to: Key): void {
-    if (this.sync) this.sync.moved(from, to);
+    if (this.live) this.live.moved(from, to);
     else this.remember(["moved", from, to]);
     this.touch();
   }
   left(key: Key): void {
-    if (this.sync) this.sync.left(key);
+    if (this.live) this.live.left(key);
     else this.remember(["left", key]);
     this.touch();
   }

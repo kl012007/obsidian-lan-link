@@ -64,12 +64,12 @@ Tap **Send plugins**, tick one or more, then tap **Send**. It works for any inst
 
 Tap **Try demo** in LAN Link. It connects to a pretend device that echoes messages back. Nothing leaves your phone.
 
-> Tested so far with up to three desktop Obsidian instances, some in mobile mode, on a simulated network. Not yet tested on physical phones.
+> Tested so far with up to three desktop Obsidian instances, some in mobile mode, on a simulated network. Not yet tested on physical phones. The sync engine that plugins use was tried between two desktop instances with real data, through lost connections, restarts and updates from older versions.
 
 ## Good to know
 
 - No files in your vault are overwritten or deleted. If a different file already has that name, the new one is saved as `Note (from Name).md`. Identical files are skipped.
-- This sends files on request. It is not continuous sync.
+- This sends files on request, and doesn't keep your vault in sync by itself. Plugins can [sync their own data](docs/sync.md) through it: Kese, Modpack Tracker, My Places, Raf and Store Inventory do.
 - If the link drops, or Obsidian is closed on one device, they reconnect by themselves as long as Obsidian stayed open on the other one. This works for up to 24 hours after the connection was made. After that, scan again. Tap **Disconnect** to stop that.
 - If Obsidian was closed on both ends of a connection, you need to scan again. Phones pick a new random port each time, so there is no fixed address to go back to.
 - Phones can't find each other automatically. Obsidian's mobile app gives plugins no access to mDNS or other network discovery.
@@ -103,7 +103,7 @@ this.register(channel.onMessage((data, from) => { /* ... */ }));
 channel.send({ v: 1, type: "hello" });
 ```
 
-The [plugin guide](docs/plugins.md) has the full reference, a recommended message format, and what to look out for.
+The [plugin guide](docs/plugins.md) has the full reference, a recommended message format, and what to look out for. To keep data the same on several devices instead of sending messages, see [Syncing your plugin's data](docs/sync.md).
 
 ## Important Notice
 

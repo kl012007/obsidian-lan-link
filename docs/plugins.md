@@ -60,6 +60,7 @@ The API is at `app.plugins.plugins["lan-link"].api`. The types are in [`src/api.
 | `isDemo` | Whether the chosen device is the built-in demo |
 | `open()` | Opens the LAN Link panel, so that the user can connect |
 | `channel(id)` | Your channel. Use the id of your plugin |
+| `sync(id, options)` | Keeps your data the same on several devices, see [Syncing your plugin's data](sync.md) (since 1.0.0) |
 | `sendFile(file)` | Sends a `TFile` from the vault to the chosen device. Resolves to `{ status: "saved", path }` or `{ status: "same" }`, and rejects if it was refused |
 
 | `channel.` | What it does |
@@ -148,7 +149,7 @@ class Reliable {
 
 A confirmation means that your plugin received the data, not that it has been saved.
 
-To keep larger data in step on several devices, comparing is sturdier than confirming: exchange checksums, and send only what differs. Whatever got lost then shows up in the next comparison.
+To keep larger data the same on several devices, don't build it from messages. [`api.sync`](sync.md) compares both sides, sends only what differs, and merges.
 
 ## Good to know
 
