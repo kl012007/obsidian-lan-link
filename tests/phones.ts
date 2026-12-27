@@ -67,6 +67,7 @@ export class Phone {
   peers = new Set<Phone>();
   log: string[] = [];
   heard: unknown[] = [];
+  sent = 0;
   lose = () => false;
   constructor(readonly name: string, private options: Partial<SyncOptions<Note>> = {}) {
     if (!options.before) this.saved = { device: `${lead.last ? "zyxw"["ABCD".indexOf(name)] : name.toLowerCase()}000`, partners: {}, gone: {}, out: {} };
@@ -94,6 +95,7 @@ export class Phone {
     const text = JSON.stringify(m);
     if (text.length > 60_000) throw new Error("Too long");
     const { sync } = other;
+    this.sent++;
     if (!this.lose()) setTimeout(() => this.peers.has(other) && sync.receive(JSON.parse(text), { id: this.name, name: this.name }), 0);
   }
   tell() {
