@@ -342,6 +342,27 @@ describe("who syncs", () => {
   });
 });
 
+describe("something that gets another key while a round is on its way", () => {
+  test.each([0, 1].flatMap((who) => [0, 1, 2, 3, 4, 5, 6, 7].map((after) => [who, after])))("isn't there twice (device %i, after %i messages)", async (who, after) => {
+    const pair = phones(2);
+    const [me, other] = [pair[who], pair[1 - who]];
+    me.put("old", { p: "0" }, ["start"]);
+    connect(me, other);
+    await calm(me, other);
+    other.put("old", {}, ["theirs"]);
+    const from = me.sent + other.sent;
+    await until(() => me.sent + other.sent >= from + after);
+    if (me.notes.all.has("old")) {
+      me.put("old", {}, ["mine"]);
+      me.move("old", "new");
+    }
+    await calm(me, other);
+    expect(me.look()).toHaveLength(1);
+    for (const line of ["start", "theirs", "mine"]) expect(me.look()[0]).toContain(line);
+    expect(me.look()[0]).toMatch(/^new /);
+  });
+});
+
 describe("changes that have to be accepted", () => {
   test.each([0, 1])("wait, can be made or skipped, and aren't asked about again (%i)", async (who) => {
     const pair = phones(2);
