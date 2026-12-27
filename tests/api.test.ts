@@ -90,7 +90,7 @@ test("a plugin syncs through LAN Link, whenever that is turned on", async () => 
   a.put("z");
   ca.touch(0);
   await new Promise((r) => setTimeout(r, 50));
-  expect([keys(b), cb.state]).toEqual(["y", "off"]);
+  expect([keys(b), cb.sync]).toEqual(["y", null]);
   a.unload();
 });
 

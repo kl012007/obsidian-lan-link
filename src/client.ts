@@ -77,14 +77,18 @@ export class LanLinkClient<U = unknown> {
     this.options.changed?.();
   }
 
-  /** missing: LAN Link isn't installed. off: it is, but isn't turned on. old: it has to be updated to 1.0.0 or newer. */
+  /**
+   * Whether LAN Link can be used, also before `start`. missing: it isn't installed. off: it is, but isn't turned on.
+   * old: it has to be updated to 1.0.0 or newer.
+   */
   get state(): "missing" | "off" | "old" | "ready" {
-    if (this.sync) return "ready";
-    return this.api ? "old" : this.plugins.manifests?.[LINK] ? "off" : "missing";
+    const api = this.find();
+    if (api) return api.version === 1 && api.sync ? "ready" : "old";
+    return this.plugins.manifests?.[LINK] ? "off" : "missing";
   }
   /** Shows LAN Link, to connect a device. */
   open(): void {
-    this.api?.open();
+    this.find()?.open();
   }
 
   /** Something changed here. Waits until nothing did for a moment. */

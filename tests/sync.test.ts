@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SyncOptions } from "../src/sync/types";
-import { calm, connect, copy, lead, type Note, Notes, part, Phone, rest, sumOf, until } from "./phones";
+import { calm, connect, copy, lead, type Note, Notes, pace, part, Phone, rest, sumOf, until } from "./phones";
 
 const all: Phone[] = [];
 const phones = (n: number, options: Partial<SyncOptions<Note>> = {}) => {
@@ -10,6 +10,7 @@ const phones = (n: number, options: Partial<SyncOptions<Note>> = {}) => {
 };
 afterEach(() => {
   lead.last = false;
+  pace.retry = 30;
   for (const p of all.splice(0)) p.sync.close();
   vi.restoreAllMocks();
 });
@@ -360,6 +361,44 @@ describe("something that gets another key while a round is on its way", () => {
     expect(me.look()).toHaveLength(1);
     for (const line of ["start", "theirs", "mine"]) expect(me.look()[0]).toContain(line);
     expect(me.look()[0]).toMatch(/^new /);
+  });
+});
+
+describe("a message that doesn't arrive", () => {
+  test.each([0, 1].flatMap((who) => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [true, false].map((more) => [who, n, more] as const))))("only takes longer (device %i, message %i, more changes: %s)", async (who, n, more) => {
+    const pair = phones(2);
+    const [me, other] = [pair[who], pair[1 - who]];
+    me.put("x", { p: "0" }, ["start"]);
+    connect(me, other);
+    await calm(me, other);
+    let count = 0;
+    pair[0].lose = pair[1].lose = () => count++ === n;
+    me.put("x", {}, ["mine"]);
+    // Something else changes while they wait for an answer that never comes.
+    await rest(150);
+    if (more) other.put("y");
+    await until(() => me.look().join() === other.look().join() && me.look().length === (more ? 2 : 1), () => `${me.look()} ${other.look()}`);
+    expect(me.look()[0]).toContain("start,mine");
+    await calm(me, other);
+    expect([me.of(other).left, other.of(me).left]).toEqual([0, 0]);
+  });
+
+  test("is still an answer when it comes too late, but not to what changed since", async () => {
+    pace.retry = 200;
+    const pair = phones(2);
+    const [leader, other] = lead.last ? [pair[1], pair[0]] : pair;
+    connect(leader, other);
+    await calm(leader, other);
+    await rest();
+    // The other one gives up waiting for this after 300.
+    leader.delay = (m) => (m.kind === "same" ? 400 : 0);
+    other.sync.syncNow();
+    await rest(100);
+    other.put("x");
+    await rest(400);
+    leader.delay = () => 0;
+    await until(() => leader.look().length === 1);
+    await calm(leader, other);
   });
 });
 

@@ -129,7 +129,9 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
       (kind, peer) => {
         const s = this.sessions.get(peer);
         if (s?.running && !kind.startsWith(":")) this.alive(s);
-      }
+      },
+      // Whoever sent something that got lost notices first.
+      host.patience ? (host.patience * 2) / 3 : 20_000
     );
     this.ready = host.load().catch((e) => void console.error("LAN Link: couldn't read what was synced before", e)).then((saved) => {
       if (this.closed) return;
@@ -484,7 +486,7 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
     if (!this.syncs(s)) return;
     if (s.running) return void (s.again = "start");
     clearTimeout(s.retry);
-    Object.assign(s, { running: true, tried: new Set(), fewest: Infinity, rounds: 0, received: new Set(), removed: new Set() });
+    Object.assign(s, { running: true, again: "", tried: new Set(), fewest: Infinity, rounds: 0, received: new Set(), removed: new Set() });
     this.alive(s);
     this.changed();
     if (this.leads(s)) this.say(s.id, { type: "ask" }) || this.fail(s);
@@ -498,7 +500,8 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
   private fail(s: Session<U>): void {
     if (!s.running) return;
     clearTimeout(s.timer);
-    [s.running, s.again, s.plan] = [false, "", null];
+    // Still to be done, also if a late answer to this round makes it look finished.
+    [s.running, s.again, s.plan] = [false, "start", null];
     s.failed++;
     const wait = Math.min((this.host.retry ?? RETRY) * 2 ** (s.failed - 1), LONGEST_RETRY);
     clearTimeout(s.retry);
@@ -574,15 +577,17 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
     return [...all].filter(([x]) => x === k || this.root(x) === k).map(([x, e]) => [x, e?.sum ?? "?"]);
   }
 
-  /** Follower. */
-  private async sendDigest(s: Session<U>): Promise<void> {
+  /** Follower. `after` it did what the leader said. */
+  private async sendDigest(s: Session<U>, after = false): Promise<void> {
     const digest = digestOf(await this.read(), this.root);
     s.seen = digest.join();
-    this.pass(s, "digest", { digest });
+    this.pass(s, "digest", { digest, after });
   }
 
   /** Leader: which parts are different. */
   private async compareDigest(s: Session<U>, d: Record<string, unknown>): Promise<void> {
+    // If the last try got lost on the way, it says nothing about whether this can be synced.
+    if (d.after !== true) Object.assign(s, { tried: new Set(), fewest: Infinity, rounds: 0 });
     const all = await this.read();
     const mine = digestOf(all, this.root);
     s.seen = mine.join();
@@ -864,7 +869,7 @@ export class Engine<U = unknown> implements LanLinkSync<U> {
       if (parts.length && parts.every(([x, sum]) => sums[x] === sum)) changes.push({ key: k as Key, was: all.get(k as Key)?.sum ?? "", unit: null, replaced: false, pair: `${all.get(k as Key)?.sum ?? ""} `, all: Object.fromEntries(parts) });
     }
     await this.make(s, changes);
-    await this.sendDigest(s);
+    await this.sendDigest(s, true);
   }
 
   /** Makes changes, or lets them wait until someone accepts them. */

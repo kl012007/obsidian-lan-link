@@ -55,7 +55,7 @@ export class Wire {
     private accepts: (kind: string, from: string) => boolean,
     /** Something is still moving, in either direction. */
     private moving: (kind: string, peer: string) => void = () => {},
-    private patience = 20_000
+    private patience: number
   ) {}
 
   /** Resolves to whether all of it arrived. */
