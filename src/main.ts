@@ -5,7 +5,7 @@ import { hasSame, saveNew } from "./files";
 import { Connection, Link } from "./link";
 import { CodeModal, PROTOCOL, ScanModal } from "./pairing";
 import { Peer } from "./peer";
-import { acceptPlugin, BRAT, findRepo, InstallAnswer, InstallModal, labelOf, packPlugin, PickPluginsModal, unpackPlugin } from "./plugins";
+import { acceptPlugin, BRAT, findRepo, InstallAnswer, InstallModal, labelOf, lookUpRepos, packPlugin, PickPluginsModal, unpackPlugin } from "./plugins";
 import { dbGet, dbPut, loadCertificate, ResumeRecord } from "./reconnect";
 import { cleanName, decode, encode } from "./signal";
 import { LanLinkView, VIEW_TYPE } from "./view";
@@ -231,6 +231,7 @@ export default class LanLinkPlugin extends Plugin {
     // Any questions come first, so the rest needs no attention. BRAT itself goes
     // before the others, so that they can be added to it on the other device.
     const queue: { id: string; name: string; repo: string | null }[] = [];
+    await lookUpRepos(this.app);
     for (const p of [...picked].sort((a, b) => Number(b.id === BRAT) - Number(a.id === BRAT))) {
       const repo = await findRepo(this.app, p);
       if (repo === undefined) this.addLog("info", `${p.name} was not sent – cancelled`);

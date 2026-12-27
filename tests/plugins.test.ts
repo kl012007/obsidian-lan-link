@@ -1,8 +1,9 @@
 import type { App } from "obsidian";
 import { beforeEach, expect, test, vi } from "vitest";
-import { acceptPlugin, bratRepo, findRepo, installPlugin, packPlugin, unpackPlugin } from "../src/plugins";
+import { acceptPlugin, bratRepo, findRepo, installPlugin, lookUpRepos, packPlugin, unpackPlugin } from "../src/plugins";
 
 const picker = vi.hoisted(() => ({ shown: [] as unknown[], choice: null as string | null | undefined }));
+const github = vi.hoisted(() => ({ repos: null as Record<string, string> | null, asked: [] as string[] }));
 const platform = vi.hoisted(() => ({ isMobile: false }));
 vi.mock("obsidian", () => ({
   // The only one opened here asks about a repository.
@@ -11,6 +12,12 @@ vi.mock("obsidian", () => ({
       picker.shown.push((this as any).repos);
       (this as any).onPick(picker.choice);
     }
+  },
+  requestUrl: async ({ url }: { url: string }) => {
+    if (!github.repos) throw new Error("offline");
+    const repo = url.slice("https://raw.githubusercontent.com/".length, -"/HEAD/manifest.json".length);
+    github.asked.push(repo);
+    return github.repos[repo] ? { status: 200, text: JSON.stringify({ id: github.repos[repo] }) } : { status: 404, text: "404: Not Found" };
   },
   Platform: platform,
   requireApiVersion: (v: string) => v !== "99.0.0",
@@ -72,6 +79,8 @@ const yes = { accepted: true, turnOn: true, brat: true };
 beforeEach(() => {
   platform.isMobile = false;
   picker.shown = [];
+  github.repos = null;
+  github.asked = [];
 });
 
 test("sends the plugin and its BRAT repository, but not its settings", async () => {
@@ -222,4 +231,44 @@ test("still installs when BRAT can't be changed", async () => {
   const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
   expect(await acceptPlugin(b.app, await unpackPlugin(b.app, fromBrat()), yes, "lan-link")).toBe("Installed Tally 2.0.0, but couldn't add me/obsidian-tally to BRAT");
   error.mockRestore();
+});
+
+/** Kese comes from obsidian-money, and My Places from obsidian-places. */
+async function withKese(list: string[]) {
+  const ids = ["kese", "my-places", "store"];
+  const d = device(Object.fromEntries(ids.map((id) => [`${DIR}/${id}/manifest.json`, manifest({ id, name: id })])));
+  await d.plugins.loadManifests();
+  addBrat(d, list);
+  const find = async (id: string) => {
+    await lookUpRepos(d.app);
+    return findRepo(d.app, d.plugins.manifests[id] as Parameters<typeof findRepo>[1]);
+  };
+  return { d, find };
+}
+
+test("looks up plugins that are called differently from their repository", async () => {
+  github.repos = { "me/obsidian-money": "kese", "me/obsidian-places": "my-places" };
+  const { d, find } = await withKese(Object.keys(github.repos));
+  expect([await find("kese"), await find("my-places"), await find("store")]).toEqual(["me/obsidian-money", "me/obsidian-places", null]);
+  expect(picker.shown).toEqual([]);
+  expect(github.asked).toEqual(Object.keys(github.repos)); // once each
+  github.repos = null; // remembered when offline
+  expect(bratRepo(d.app, "kese")).toBe("me/obsidian-money");
+});
+
+test("what was looked up wins over names and earlier answers", async () => {
+  const { d, find } = await withKese(["me/obsidian-money", "me/obsidian-store"]);
+  picker.choice = "me/obsidian-money";
+  expect([await find("my-places"), await find("store")]).toEqual(["me/obsidian-money", "me/obsidian-store"]); // offline, both wrong
+  github.repos = { "me/obsidian-money": "kese", "me/obsidian-store": "something-else" };
+  expect([await find("my-places"), await find("store"), await find("kese")]).toEqual([null, null, "me/obsidian-money"]);
+  expect(bratRepo(d.app, "store")).toBeNull();
+});
+
+test("asks only about repositories that couldn't be looked up", async () => {
+  github.repos = { "me/obsidian-money": "kese" };
+  const { find } = await withKese(["me/obsidian-money", "me/private"]);
+  picker.choice = null;
+  expect(await find("store")).toBeNull();
+  expect(picker.shown).toEqual([["me/private"]]);
 });
