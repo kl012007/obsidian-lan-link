@@ -7,6 +7,8 @@ export type * from "./sync/types";
 interface Api {
   version: number;
   open(): void;
+  /** Since 1.1.0. */
+  connect?(id: string): void;
   sync?<U>(id: string, options: SyncOptions<U>): LanLinkSync<U>;
 }
 interface Plugins {
@@ -90,9 +92,11 @@ export class LanLinkClient<U = unknown> {
     if (api) return api.version === 1 && api.sync ? "ready" : "old";
     return this.plugins.manifests?.[LINK] ? "off" : "missing";
   }
-  /** Shows LAN Link, to connect a device. */
+  /** Lets the user connect a device for this plugin. Before LAN Link 1.1.0, every plugin can use what is connected. */
   open(): void {
-    this.find()?.open();
+    const api = this.find();
+    if (api?.connect) api.connect(this.plugin.manifest.id);
+    else api?.open();
   }
 
   /** Something changed here. Waits until nothing did for a moment. */

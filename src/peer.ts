@@ -14,6 +14,8 @@ export class Peer {
   /** Identifies the device, also after reconnecting. Empty until it has connected. */
   id = "";
   name = "other device";
+  /** The plugin it was connected from, if it was one. */
+  forPlugin: string | null = null;
   private standby: Link | null = null;
   private resume: ResumeRecord | null = null;
   /** The link that the resume record came from, if it was this session. */

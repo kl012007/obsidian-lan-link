@@ -94,9 +94,14 @@ class CounterModal extends Modal {
   draw() {
     const { mine, theirs, peerName } = this.plugin;
     this.contentEl.empty();
-    this.contentEl.createEl("p", { text: peerName ? `Connected to ${peerName}` : "Not connected. Open LAN Link and connect, or tap Try demo there." });
+    this.contentEl.createEl("p", { text: peerName ? `Connected to ${peerName}` : "Not connected" });
     this.contentEl.createEl("p", { text: `You: ${mine}, them: ${theirs}` });
-    if (peerName) {
+    if (!peerName) {
+      // 5. Connect a device for this plugin only. LAN Link has this since 1.1.0.
+      const { api } = this.app.plugins.plugins["lan-link"] ?? {};
+      const connect = () => (api?.connect ? api.connect(this.plugin.manifest.id) : api?.open());
+      new Setting(this.contentEl).addButton((b) => b.setButtonText("Connect").setCta().onClick(connect));
+    } else {
       new Setting(this.contentEl).addButton((b) => b.setButtonText("Tap").setCta().onClick(() => this.plugin.tap()));
     }
   }

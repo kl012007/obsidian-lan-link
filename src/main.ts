@@ -1,5 +1,7 @@
 import { Modal, Notice, Platform, Plugin, PluginManifest, Setting, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from "obsidian";
+import { Access, pairingId, pluginOf } from "./access";
 import { ApiHost, LanLinkApi } from "./api";
+import { ConnectModal } from "./connect";
 import { DemoLink } from "./demo";
 import { hasSame, saveNew } from "./files";
 import { Connection, Link } from "./link";
@@ -35,6 +37,11 @@ export default class LanLinkPlugin extends Plugin {
   deviceName = "";
   /** Single transfers are experimental, so they are off unless turned on in the settings. */
   onceEnabled = false;
+  readonly access = new Access((grants) => {
+    dbPut(this.accessKey, grants).catch((e) => console.warn("LAN Link: could not save which plugins may use a device", e));
+  });
+  /** The devices whose list of plugins is unfolded in the panel. */
+  readonly unfolded = new Set<string>();
   readonly host = new ApiHost(this);
   /** For other plugins. See examples/lan-link-example. */
   readonly api: LanLinkApi = this.host.api;
@@ -67,6 +74,7 @@ export default class LanLinkPlugin extends Plugin {
     this.onceEnabled = this.app.loadLocalStorage(ONCE_KEY) === true;
     this.addSettingTab(new LanLinkSettings(this.app, this));
 
+    this.access.load(await dbGet(this.accessKey).catch(() => null));
     // Older versions saved a single device instead of a list.
     const saved = [(await dbGet(this.resumeKey).catch(() => null)) as ResumeRecord | ResumeRecord[] | null].flat();
     this.peers = saved.flatMap((r) => (r ? new Peer(this, r) : [])).filter((p) => p.record);
@@ -146,12 +154,48 @@ export default class LanLinkPlugin extends Plugin {
     this.refresh();
   }
 
-  async startPairing(): Promise<void> {
+  get pluginIds(): string[] {
+    return Object.keys(this.manifests);
+  }
+  private get manifests(): Record<string, PluginManifest> {
+    return (this.app as unknown as { plugins?: { manifests?: Record<string, PluginManifest> } }).plugins?.manifests ?? {};
+  }
+  pluginName(id: string): string {
+    return this.manifests[id]?.name ?? id;
+  }
+
+  /** Without a plugin: whether every plugin may use it. */
+  mayUse(peer: Peer, plugin: string | null): boolean {
+    if (peer.link?.isDemo) return true; // nothing leaves this device
+    return plugin === null ? this.access.hasEvery(peer.id) : this.access.allows(peer.id, plugin);
+  }
+
+  allow(peer: Peer, plugin: string, on: boolean): void {
+    this.access.set(peer.id, plugin, on);
+    this.changed();
+  }
+  allowEvery(peer: Peer, on: boolean): void {
+    this.access.setEvery(peer.id, on);
+    this.changed();
+  }
+
+  /** A plugin asks for a device. */
+  connectFor(plugin: string): void {
+    const peers = this.open.map((peer) => ({ peer, allowed: this.mayUse(peer, plugin) }));
+    new ConnectModal(this.app, this.pluginName(plugin), peers, {
+      allow: (peer) => this.allow(peer, plugin, true),
+      show: () => void this.startPairing(plugin),
+      scan: () => this.scan(plugin),
+    }).open();
+  }
+
+  /** `plugin`: the only one that this is for. */
+  async startPairing(plugin: string | null = null): Promise<void> {
     await this.guard(async () => {
-      const link = await this.newLink(Math.random().toString(36).slice(2, 8));
+      const link = await this.newLink(pairingId(plugin), plugin);
       const code = encode(await link.createOffer());
       this.showCode(link, {
-        title: "Connect a device",
+        title: plugin ? `Connect a device for ${this.pluginName(plugin)}` : "Connect a device",
         steps: ["On the other device, open LAN Link and tap Scan code.", "It then shows a code of its own. Tap Scan reply here to read it."],
         code,
         onScan: () => this.scan(),
@@ -167,12 +211,15 @@ export default class LanLinkPlugin extends Plugin {
     link.start();
   }
 
-  scan(): void {
-    new ScanModal(this.app, (code) => void this.handleCode(code)).open();
+  scan(plugin: string | null = null): void {
+    new ScanModal(this.app, (code) => void this.handleCode(code, false, plugin)).open();
   }
 
-  /** `fromLink`: opened from outside, so nobody has confirmed anything in here yet. */
-  async handleCode(input: string, fromLink = false): Promise<void> {
+  /**
+   * `fromLink`: opened from outside, so nobody has confirmed anything in here yet.
+   * `plugin`: the one that the code was scanned from.
+   */
+  async handleCode(input: string, fromLink = false, plugin: string | null = null): Promise<void> {
     await this.guard(async () => {
       const signal = decode(input);
       if (signal.once && !this.onceEnabled) {
@@ -191,11 +238,20 @@ export default class LanLinkPlugin extends Plugin {
         if (!link.isOpen) new Notice("Connecting…");
         return;
       }
-      const link = await this.newLink(signal.id);
+      const wanted = pluginOf(signal.id);
+      if (plugin && wanted && plugin !== wanted) {
+        throw new Error(`This code is for ${this.pluginName(wanted)}. Scan it from there, or in LAN Link.`);
+      }
+      const user = plugin ?? wanted;
+      const link = await this.newLink(signal.id, user);
       const code = encode(await link.acceptOffer(signal));
       this.showCode(link, {
         title: `Reply to ${signal.name}`,
-        steps: ["On the first device, tap Scan reply and scan this code.", "Keep this open until it connects."],
+        steps: [
+          "On the first device, tap Scan reply and scan this code.",
+          "Keep this open until it connects.",
+          ...(user ? [`On this device, ${this.pluginName(user)} can then use the connection.`] : []),
+        ],
         code,
       });
     });
@@ -426,6 +482,10 @@ export default class LanLinkPlugin extends Plugin {
     return `resume:${this.vaultId}`;
   }
 
+  private get accessKey(): string {
+    return `access:${this.vaultId}`;
+  }
+
   savePeers(): void {
     const records = this.peers.flatMap((p) => p.record ?? []);
     dbPut(this.resumeKey, records).catch((e) => console.warn("LAN Link: could not save reconnect details", e));
@@ -453,7 +513,13 @@ export default class LanLinkPlugin extends Plugin {
     this.addLog("info", text);
     new Notice(text);
     void this.keepAwake();
-    if (!again) void this.openView();
+    const demo = !!peer.link?.isDemo;
+    if (!again && !demo && peer.forPlugin) this.access.set(peer.id, peer.forPlugin, true);
+    else if (!again && !demo && this.host.users.size && !this.access.hasEvery(peer.id) && !this.access.plugins(peer.id).length) {
+      this.unfolded.add(peer.id); // so that the user sees that there is something to choose
+    }
+    if (!again && !peer.forPlugin) void this.openView();
+    this.refresh();
     this.host.statusChanged();
   }
 
@@ -492,8 +558,9 @@ export default class LanLinkPlugin extends Plugin {
   }
 
   /** Starts connecting to another device, next to the ones that are connected already. */
-  private async newLink(id: string): Promise<Link> {
+  private async newLink(id: string, plugin: string | null): Promise<Link> {
     const peer = this.addPeer();
+    peer.forPlugin = plugin;
     const link = await this.makeLink(peer, id, null);
     peer.link = link;
     return link;

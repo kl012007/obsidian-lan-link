@@ -2,7 +2,7 @@
 
 LAN Link makes the connection, and your plugin sends its data over it. You don't deal with codes, addresses or encryption.
 
-**Contents:** [Quick start](#quick-start) · [Reference](#reference) · [Message format](#message-format) · [Making sure it arrived](#making-sure-it-arrived) · [Good to know](#good-to-know) · [Testing](#testing)
+**Contents:** [Quick start](#quick-start) · [Which devices you get](#which-devices-you-get) · [Reference](#reference) · [Message format](#message-format) · [Making sure it arrived](#making-sure-it-arrived) · [Good to know](#good-to-know) · [Testing](#testing)
 
 ## Quick start
 
@@ -46,26 +46,39 @@ module.exports = class MyPlugin extends Plugin {
 };
 ```
 
+## Which devices you get
+
+Since 1.1.0, your plugin only gets the devices that the user connected for it, or allowed it in the LAN Link panel. All others don't exist for it: they aren't in `peers`, and nothing comes in or goes out.
+
+So have a **Connect** button that calls `api.connect(this.manifest.id)`. The user can show or scan a code there, or allow a device that is connected already. The device is then for your plugin only, on both sides. Before 1.1.0 there is only `api.open()`, and every plugin gets every device:
+
+```js
+if (api.connect) api.connect(this.manifest.id);
+else api.open();
+```
+
+The id for `channel` and `sync` says which plugin you are. It has to be the id of your plugin, or start with it, such as `my-plugin-photos`.
+
 ## Reference
 
 The API is at `app.plugins.plugins["lan-link"].api`. The types are in [`src/api.ts`](../src/api.ts), and you can copy the ones you need.
 
-**The chosen device** is the one marked in the LAN Link panel. With a single connection, it is that one.
+**The chosen device** is the one marked in the LAN Link panel. If your plugin may not use that one, it is the first that it may use.
 
 | `api.` | What it does |
 | --- | --- |
 | `version` | Currently `1`. It changes only if something here stops working the way it did |
-| `peers` | Every connected device, as `{ id, name }` (since 0.4.0) |
-| `connected`, `peerName` | Whether a device is connected, and the name of the chosen one or `null` |
-| `isDemo` | Whether the chosen device is the built-in demo |
-| `open()` | Opens the LAN Link panel, so that the user can connect |
+| `connect(id)` | Lets the user connect a device for your plugin, see [above](#which-devices-you-get) (since 1.1.0) |
+| `open()` | Opens the LAN Link panel |
 | `channel(id)` | Your channel. Use the id of your plugin |
 | `sync(id, options)` | Keeps your data the same on several devices, see [Syncing your plugin's data](sync.md) (since 1.0.0) |
-| `sendFile(file)` | Sends a `TFile` from the vault to the chosen device. Resolves to `{ status: "saved", path }` or `{ status: "same" }`, and rejects if it was refused |
+| `peers`, `connected`, `peerName`, `isDemo`, `sendFile(file)` | Older ones that don't know which plugin asks. Since 1.1.0 they only cover devices with **Every plugin** turned on. Use those of the channel |
 
 | `channel.` | What it does |
 | --- | --- |
 | `send(data, to?)` | Sends any JSON value to the device with the id `to`, or else to the chosen one. **Throws** if that device isn't connected, or if the message is over 60 KB |
+| `sendFile(file, to?)` | Sends a `TFile` from the vault. Resolves to `{ status: "saved", path }` or `{ status: "same" }`, and rejects if it was refused (since 1.1.0) |
+| `peers` | The connected devices that you may use, as `{ id, name }` (since 1.1.0) |
 | `onMessage(cb)` | Calls `cb(data, from)` for each message. `from` is the sender's `{ id, name }` |
 | `onPeers(cb)` | Calls `cb(peers)` right away, and whenever a device comes, goes or changes its name (since 0.4.0) |
 | `onStatus(cb)` | Calls `cb(connected, peerName)` right away and on changes, for the chosen device |
@@ -154,11 +167,12 @@ To keep larger data the same on several devices, don't build it from messages. [
 ## Good to know
 
 - **Check everything you receive.** It comes from another device, which may have an older version of your plugin or a changed one. Never use it as HTML, code or a path without checking.
-- **Channels are not protected.** Any plugin on the same device can open a channel with your id. The name keeps messages apart, nothing more.
+- **Channels are not protected from other plugins.** Any plugin on the same device can open a channel with your id, and then gets your devices too. Plugins in Obsidian can't be kept apart, so this stops mix-ups, not attacks.
 - **`peer.id` stays the same** when a device reconnects, so you can remember it. It belongs to the device, so two vaults on one phone share it. It changes after about a year, or if the app's data is deleted.
 - **`peer.name` is not unique.** The user can change it at any time, so show it, but don't rely on it.
 - **Nothing is passed on.** If B and C are both connected to A, they can't reach each other. A has to forward what both need.
 - **Big files slow messages down**, as everything shares one connection. Your messages wait their turn.
+- **A device can be there without an answer.** Your plugin may be allowed on one side only. The other side then sees the device, but nothing arrives.
 - **Single transfers are not included.** Devices connected with **Send once** or **Receive once** don't show up in `peers`.
 - **Phones pause Obsidian in the background.** Expect devices to come and go often.
 

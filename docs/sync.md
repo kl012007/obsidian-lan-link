@@ -42,9 +42,10 @@ this.app.workspace.onLayoutReady(() => client.start());
 
 client.touch();        // something changed
 client.deleted("key"); // someone deleted this
+client.open();         // for your Connect button: connects a device for your plugin
 ```
 
-The client is TypeScript source that gets bundled with your plugin. Install it with `npm install -D github:kl012007/obsidian-lan-link#1.0.0`. Without a build step, use `api.sync(id, options)` directly, after checking that it is there: before 1.0.0 it isn't.
+The client is TypeScript source that gets bundled with your plugin. Install it with `npm install -D github:kl012007/obsidian-lan-link#1.1.0`. Without a build step, use `api.sync(id, options)` directly, after checking that it is there: before 1.0.0 it isn't.
 
 ## Your data
 
@@ -97,7 +98,7 @@ The client remembers these if LAN Link isn't there at the time. If someone delet
 
 ## Who syncs
 
-- `partners: "all"`: with every connected device that has your plugin.
+- `partners: "all"`: with every connected device that has your plugin and that it [may use](plugins.md#which-devices-you-get).
 - `partners: "ask"`: only after `setSync(peer, true)` on both devices. `asked` tells you that the other one did.
 
 `sync.devices` has everything a screen needs: the name, the `state`, when both were last the same, and a four-digit `code` that is the same on both devices. `changed` is called when any of it changes. `sync.away` lists partners that aren't connected.

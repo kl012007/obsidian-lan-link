@@ -1,6 +1,6 @@
 # LAN Link protocol
 
-How two devices running LAN Link find, recognise and talk to each other. This describes version 1.0.0.
+How two devices running LAN Link find, recognise and talk to each other. This describes version 1.1.0.
 
 To use LAN Link from your own plugin you don't need any of this. See the [plugin guide](plugins.md).
 
@@ -44,7 +44,7 @@ WzEsMCwiYWZnZXFqIiwiQWxpY2UiLCI1MHU5IiwiTGxDY3QyYU9lWFd3MlpoT2JvU3BjcjRxIiwicmpG
 | --- | --- |
 | 0 | Format version, `1`. `2` is for [single transfers](#single-transfers), and any other is refused |
 | 1 | `0` for an offer, `1` for an answer |
-| 2 | Id of this attempt. The answer repeats the offer's id |
+| 2 | Id of this attempt. The answer repeats the offer's id. Since 1.1.0, an offer for a single plugin has a dot and the plugin's id at the end, such as `x7k2mq.raf` |
 | 3 | Name of the device, up to 30 characters |
 | 4, 5 | ICE user name (`ufrag`) and password |
 | 6 | SHA-256 fingerprint of the device's certificate, as base64 of its 32 bytes |
@@ -219,6 +219,7 @@ If the code was opened as a link instead of scanned in LAN Link, B asks its user
 - **Privacy:** everything after the handshake is encrypted. Others on the network see addresses, ports, sizes and times.
 - **Codes are secrets while pairing.** Someone who can photograph both screens doesn't get the private keys, but could try to answer the offer first. Only scan a reply from the device in front of you.
 - **With a single scan, the code is all it takes.** Whoever scans it first gets the transfer, or can send one. Others on the network can't: they don't know the password, so they can neither read the code's secrets nor sign a request. With two scans, both people see who they connect to.
+- **Other plugins only see the devices they may use** (since 1.1.0). Each device keeps its own list of plugins for every fingerprint, and drops `app` messages for any other. Nothing about this is sent, except for the plugin in the code's id. A code can only name one plugin, and the scanning device shows which.
 - **A paired device is not trusted with everything.** It can add files to the vault, but not overwrite any or reach hidden folders, and can only install a plugin if the user agrees.
 
 ## Limits

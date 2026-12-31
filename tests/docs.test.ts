@@ -35,7 +35,7 @@ function pair(lose: (data: any) => boolean = () => false) {
   const make = (me: number) => {
     const sendApp = (ch: string, data: unknown) => void (lose(data) || setTimeout(() => hosts[1 - me].deliver(ch, data, { id: `device${me}`, name: "" })));
     const link = { isOpen: true, sendApp };
-    return new ApiHost({ link, open: [{ id: `device${1 - me}`, name: "", link }] } as unknown as LanLinkPlugin);
+    return new ApiHost({ link, open: [{ id: `device${1 - me}`, name: "", link }], pluginIds: ["test"], mayUse: () => true, refresh() {} } as unknown as LanLinkPlugin);
   };
   hosts.push(make(0), make(1));
   return hosts.map((h) => h.api.channel("test"));

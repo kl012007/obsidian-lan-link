@@ -26,6 +26,19 @@ Keep the screen on and Obsidian open while you're connected. A locked phone paus
 
 The other device sees this one under the name in **This device's name**, which you can change in LAN Link while you aren't connected.
 
+## Which plugins can use a device
+
+Other plugins on your device can use LAN Link too, for example to sync. They only get to use the devices you let them:
+
+- **Connect from a plugin**, with its own **Connect** button, and only that plugin can use the device. This goes for both sides: a code shown by Raf is for Raf on the device that scans it, too.
+- **Connect in LAN Link**, and no plugin can use the device until you turn it on there.
+
+To change it, tap **Change** under the device in LAN Link. Turn plugins on or off one by one, or turn on **Every plugin**. Each device decides for itself, so a plugin has to be on at both ends. LAN Link remembers this, also when you scan again.
+
+What you send yourself in LAN Link, such as notes, always works. Plugins need an update to have a **Connect** button of their own like this. Until then, turn them on in LAN Link.
+
+**Coming from a version before 1.1.0:** there, every plugin could use every device. After the update no plugin can, until you turn it on or connect from the plugin.
+
 ## Send notes, folders or the whole vault
 
 - **The open note:** tap **Send this note** in LAN Link, or run the command **Send current note**.

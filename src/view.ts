@@ -1,5 +1,6 @@
 import { ItemView, Platform, Setting, WorkspaceLeaf } from "obsidian";
 import type LanLinkPlugin from "./main";
+import type { Peer } from "./peer";
 
 export const VIEW_TYPE = "lan-link";
 
@@ -19,6 +20,35 @@ export class LanLinkView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.render();
+  }
+
+  /** Which plugins may use this device. */
+  private renderAccess(peer: Peer): void {
+    const { plugin } = this;
+    const { access, unfolded } = plugin;
+    const allowed = access.plugins(peer.id);
+    const every = access.hasEvery(peer.id);
+    const byName = (a: string, b: string) => plugin.pluginName(a).localeCompare(plugin.pluginName(b));
+    const all = [...new Set([...plugin.host.users, ...allowed])].sort(byName);
+    if (!all.length && !every) return; // no plugin uses LAN Link
+    const open = unfolded.has(peer.id);
+    new Setting(this.contentEl)
+      .setClass("lan-link-access")
+      .setName(every ? "Every plugin can use it" : allowed.length ? `Only for ${[...allowed].sort(byName).map((id) => plugin.pluginName(id)).join(", ")}` : "No plugin can use it")
+      .addButton((b) =>
+        b.setButtonText(open ? "Done" : "Change").onClick(() => {
+          if (!unfolded.delete(peer.id)) unfolded.add(peer.id);
+          this.render();
+        })
+      );
+    if (!open) return;
+    const list = this.contentEl.createDiv({ cls: "lan-link-plugins" });
+    list.createDiv({ cls: "lan-link-detail", text: `Which plugins on this device may use ${peer.name}?` });
+    new Setting(list).setName("Every plugin").addToggle((t) => t.setValue(every).onChange((on) => plugin.allowEvery(peer, on)));
+    if (every) return;
+    for (const id of all) {
+      new Setting(list).setName(plugin.pluginName(id)).addToggle((t) => t.setValue(allowed.includes(id)).onChange((on) => plugin.allow(peer, id, on)));
+    }
   }
 
   render(): void {
@@ -44,6 +74,7 @@ export class LanLinkView extends ItemView {
       }
       if (!p.isOpen && !p.reconnecting) row.addButton((b) => b.setButtonText("Reconnect").onClick(() => void p.reconnect()));
       row.addButton((b) => b.setButtonText(p.isOpen ? "Disconnect" : p.reconnecting ? "Stop" : "Forget").onClick(() => p.disconnect()));
+      if (p.id && !p.link?.isDemo) this.renderAccess(p);
     }
 
     if (connected) {
